@@ -1,0 +1,15 @@
+{
+  "name": "anadkat-academy-fcm-functions",
+  "description": "Firebase Cloud Functions (2nd gen) sender for Anadkat Academy FCM notifications.",
+  "engines": {
+    "node": "20"
+  },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-admin": "^13.0.2",
+    "firebase-functions": "^6.2.0"
+  },
+  "scripts": {
+    "deploy": "firebase deploy --only functions"
+  }
+}

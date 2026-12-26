@@ -1,0 +1,24 @@
+{
+  "name": "MIT Sir's Anadkat Academy",
+  "short_name": "Anadkat Academy",
+  "description": "Attendance, Tuition Fees & Razorpay Checkout, Homework PDFs, Results, Doubts with Video Explanations & NCERT Paper Studio — iOS & Desktop Admin Portal",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#072128",
+  "theme_color": "#0C3540",
+  "icons": [
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}
