@@ -44,11 +44,11 @@ import {
   renderSolveDoubtModal, renderAddQuestionModal, renderImportQuestionsCsvModal,
   renderPrintPaperModal, renderAbsentAlertsSummaryModal,
   renderUploadPracticePdfModal, renderMessagingGatewayModal
-} from "./modals.js";
+} from "./modals.js?v=15";
 import {
   renderQuizEditorModal, renderQuizResultsModal,
   decodeQuizQuestions, gradeQuizQuestions, quizDeadlineMillis, formatQuizCountdown
-} from "./quiz-module.js";
+} from "./quiz-module.js?v=15";
 import { evaluateAtRiskStudents } from "./at-risk-module.js";
 import { svgIcon } from "./icons.js";
 import {
