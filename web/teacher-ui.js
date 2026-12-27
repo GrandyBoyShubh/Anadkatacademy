@@ -7,6 +7,16 @@ import {
 } from "./data.js";
 import { renderTeacherQuizzesScreen, isQuizOpen } from "./quiz-module.js";
 import { renderAtRiskScreen, evaluateAtRiskStudents } from "./at-risk-module.js";
+import { svgIcon } from "./icons.js";
+import {
+  renderAdminInboxScreen,
+  renderTeacherOnlineTestsScreen,
+  renderTeacherCheckedPapersScreen,
+  renderTeacherTimetableScreen,
+  renderTeacherLeaveScreen,
+  renderAcademyPopupsAdminScreen,
+  renderUsageMonitoringScreen
+} from "./admin-features.js";
 
 export function renderTeacherView(state) {
   const {
@@ -34,6 +44,11 @@ export function renderTeacherView(state) {
   }
   const openQuizCount = (state.lectureQuizzes || []).filter(isQuizOpen).length;
   const atRiskCount = evaluateAtRiskStudents(state).filter((x) => x.isAtRisk).length;
+  const openInboxCount = (state.adminInbox || []).filter((i) => !i.resolved).length;
+  const openOnlineTestsCount = (state.onlineTests || []).filter((t) => t.status === "ACTIVE").length;
+  const pendingPracticeCount = (state.checkedPapers || []).filter((p) => ["PENDING", "NEEDS_RETRY", "OVERDUE"].includes(p.practiceStatus)).length;
+  const pendingLeaveCount = (state.leaveRequests || []).filter((r) => r.status === "PENDING").length;
+  const activePopupCount = (state.academyPopups || []).filter((p) => p.active).length;
 
   const pendingTeachers = teacherRequests.filter((t) => t.uid !== profile.uid && t.roleStatus === "PENDING");
   const pendingTestReqs = testRequests.filter((t) => t.status === "PENDING");
@@ -51,7 +66,7 @@ export function renderTeacherView(state) {
         <span class="hub-row-sub">${esc(sub)}</span>
       </span>
       ${badge > 0 ? `<span class="hub-row-badge">${badge}</span>` : ""}
-      <span class="hub-row-chevron">›</span>
+      <span class="hub-row-chevron">${svgIcon("chevronRight", 16)}</span>
     </button>`;
 
   if (tab === "HOME") {
@@ -66,9 +81,9 @@ export function renderTeacherView(state) {
         <div class="hero-top-row">
           <span class="hero-eyebrow"><span class="hero-dot"></span>${esc(eyebrow)}</span>
           <div class="hero-actions mobile-only" style="display:flex">
-            <button class="icon-btn" data-act="open-notif-modal" title="Notifications">🔔</button>
-            <button class="icon-btn" data-act="toggle-theme" title="Toggle theme">${state.dark ? "☀️" : "🌙"}</button>
-            <button class="icon-btn" data-act="sign-out" title="Sign out">↪</button>
+            <button class="icon-btn" data-act="open-notif-modal" title="Notifications" aria-label="Notifications">${svgIcon("bell", 18)}</button>
+            <button class="icon-btn" data-act="toggle-theme" title="Toggle theme" aria-label="Toggle theme">${svgIcon(state.dark ? "sun" : "moon", 18)}</button>
+            <button class="icon-btn" data-act="sign-out" title="Sign out" aria-label="Sign out">${svgIcon("logout", 18)}</button>
           </div>
         </div>
         <div class="row-between wrap">
@@ -113,16 +128,17 @@ export function renderTeacherView(state) {
         </div>
 
         <div class="hub-quick-row">
-          <button type="button" class="hub-quick-btn primary" data-nav="ATTENDANCE"><span>📅</span><span>Attendance</span></button>
-          <button type="button" class="hub-quick-btn" data-nav="TASKS" data-sub="UPDATES"><span>📣</span><span>Post Update</span></button>
-          <button type="button" class="hub-quick-btn" data-nav="FEES"><span>💳</span><span>Collect Fee</span></button>
+          <button type="button" class="hub-quick-btn primary" data-nav="ATTENDANCE">${svgIcon("calendarCheck", 18)}<span>Attendance</span></button>
+          <button type="button" class="hub-quick-btn" data-nav="TASKS" data-sub="UPDATES">${svgIcon("megaphone", 18)}<span>Post Update</span></button>
+          <button type="button" class="hub-quick-btn" data-nav="FEES">${svgIcon("creditCard", 18)}<span>Collect Fee</span></button>
         </div>
 
         ${hubHeader("Needs Attention", "Prioritized alerts and approvals")}
         <div class="hub-list">
-          ${hubRow({ icon: "📥", title: "Admin Inbox", sub: `${pendingTeachers.length + pendingOnlinePayments.length + atRiskCount} active alert(s)`, badge: pendingTeachers.length + pendingOnlinePayments.length + atRiskCount, highlight: (pendingTeachers.length + pendingOnlinePayments.length + atRiskCount) > 0, attrs: `data-nav="INBOX"` })}
-          ${atRiskCount > 0 ? hubRow({ icon: "⚠️", title: "At-Risk Students", sub: `${atRiskCount} flagged for attendance, score or fees`, badge: atRiskCount, highlight: true, attrs: `data-act="open-at-risk"` }) : ""}
-          ${pendingDoubts > 0 ? hubRow({ icon: "💬", title: "Student Doubts", sub: `${pendingDoubts} doubt(s) awaiting reply`, badge: pendingDoubts, attrs: `data-nav="DOUBTS"` }) : ""}
+          ${hubRow({ icon: svgIcon("inbox", 18), title: "Admin Inbox", sub: `${openInboxCount} open alert(s) • ${pendingTeachers.length} teacher • ${pendingOnlinePayments.length} payment(s)`, badge: openInboxCount + pendingTeachers.length + pendingOnlinePayments.length, highlight: (openInboxCount + pendingTeachers.length + pendingOnlinePayments.length) > 0, attrs: `data-nav="INBOX"` })}
+          ${atRiskCount > 0 ? hubRow({ icon: svgIcon("alertTriangle", 18), title: "At-Risk Students", sub: `${atRiskCount} flagged for attendance, score or fees`, badge: atRiskCount, highlight: true, attrs: `data-act="open-at-risk"` }) : ""}
+          ${pendingLeaveCount > 0 ? hubRow({ icon: svgIcon("calendarX", 18), title: "Pending Leave Requests", sub: `${pendingLeaveCount} request(s) awaiting review`, badge: pendingLeaveCount, highlight: true, attrs: `data-nav="LEAVE"` }) : ""}
+          ${pendingDoubts > 0 ? hubRow({ icon: svgIcon("message", 18), title: "Student Doubts", sub: `${pendingDoubts} doubt(s) awaiting reply`, badge: pendingDoubts, attrs: `data-nav="DOUBTS"` }) : ""}
         </div>
       ` : `
         <div class="grid-3">
@@ -144,16 +160,16 @@ export function renderTeacherView(state) {
         </div>
 
         <div class="hub-quick-row">
-          <button type="button" class="hub-quick-btn primary" data-nav="ATTENDANCE"><span>📅</span><span>Attendance</span></button>
-          <button type="button" class="hub-quick-btn" data-nav="TASKS" data-sub="HW"><span>📝</span><span>Homework</span></button>
-          <button type="button" class="hub-quick-btn" data-act="open-lecture-quizzes"><span>⏱️</span><span>Quiz</span></button>
+          <button type="button" class="hub-quick-btn primary" data-nav="ATTENDANCE">${svgIcon("calendarCheck", 18)}<span>Attendance</span></button>
+          <button type="button" class="hub-quick-btn" data-nav="TASKS" data-sub="HW">${svgIcon("fileText", 18)}<span>Homework</span></button>
+          <button type="button" class="hub-quick-btn" data-act="open-lecture-quizzes">${svgIcon("timer", 18)}<span>Quiz</span></button>
         </div>
 
         ${hubHeader("Needs Attention", "Pending doubts, reviews & requests")}
         <div class="hub-list">
-          ${hubRow({ icon: "💬", title: "Ask a Doubt Inbox", sub: pendingDoubts > 0 ? `${pendingDoubts} pending student doubt(s)` : "All doubts answered", badge: pendingDoubts, highlight: pendingDoubts > 0, attrs: `data-nav="DOUBTS"` })}
-          ${pendingReviews > 0 ? hubRow({ icon: "📋", title: "Homework Submissions", sub: `${pendingReviews} PDF(s) ready to review`, badge: pendingReviews, highlight: true, attrs: `data-nav="TASKS" data-sub="HW"` }) : ""}
-          ${pendingTestReqs.length > 0 ? hubRow({ icon: "🗓️", title: "Test Requests", sub: `${pendingTestReqs.length} request(s) awaiting status`, badge: pendingTestReqs.length, attrs: `data-nav="TASKS" data-sub="UPDATES"` }) : ""}
+          ${hubRow({ icon: svgIcon("message", 18), title: "Ask a Doubt Inbox", sub: pendingDoubts > 0 ? `${pendingDoubts} pending student doubt(s)` : "All doubts answered", badge: pendingDoubts, highlight: pendingDoubts > 0, attrs: `data-nav="DOUBTS"` })}
+          ${pendingReviews > 0 ? hubRow({ icon: svgIcon("clipboard", 18), title: "Homework Submissions", sub: `${pendingReviews} PDF(s) ready to review`, badge: pendingReviews, highlight: true, attrs: `data-nav="TASKS" data-sub="HW"` }) : ""}
+          ${pendingTestReqs.length > 0 ? hubRow({ icon: svgIcon("calendar", 18), title: "Test Requests", sub: `${pendingTestReqs.length} request(s) awaiting status`, badge: pendingTestReqs.length, attrs: `data-nav="TASKS" data-sub="UPDATES"` }) : ""}
         </div>
       `}
     `;
@@ -164,23 +180,26 @@ export function renderTeacherView(state) {
       <div class="hero-card">
         <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>Academic Command</span></div>
         <div class="hero-title">Academics</div>
-        <div class="hero-subtitle">Operations, exams, AI studios & student doubts</div>
+        <div class="hero-subtitle">Operations, timetable, online tests, checked papers & doubts</div>
       </div>
       ${hubHeader("Operations", "Daily classroom & batch workflows")}
       <div class="hub-list">
-        ${hubRow({ icon: "📅", title: "Attendance", sub: "Standard-wise roster with Present-Only mode", attrs: `data-nav="ATTENDANCE"` })}
-        ${hubRow({ icon: "🗓️", title: "Batches & Timetables", sub: `${batches.length} configured class schedule(s)`, attrs: `data-act="open-edit-batches"` })}
-        ${hubRow({ icon: "👥", title: "Student Directory & Batches", sub: `${students.length} students across Classes 6–12 & Streams`, attrs: `data-nav="FEES"` })}
-        ${hubRow({ icon: "📝", title: "Homework & PDFs", sub: `${homework.length} assigned • ${pendingReviews} awaiting review`, badge: pendingReviews, attrs: `data-nav="TASKS" data-sub="HW"` })}
+        ${hubRow({ icon: svgIcon("calendarCheck", 18), title: "Attendance", sub: "Standard-wise roster with Present-Only mode", attrs: `data-nav="ATTENDANCE"` })}
+        ${hubRow({ icon: svgIcon("calendar", 18), title: "Class Timetable", sub: "Weekly Mon–Sun lecture schedule manager", attrs: `data-nav="TIMETABLE"` })}
+        ${hubRow({ icon: svgIcon("layers", 18), title: "Batches & Timetables", sub: `${batches.length} configured class schedule(s)`, attrs: `data-act="open-edit-batches"` })}
+        ${hubRow({ icon: svgIcon("users", 18), title: "Student Directory & Batches", sub: `${students.length} students across Classes 6–12 & Streams`, attrs: `data-nav="FEES"` })}
+        ${hubRow({ icon: svgIcon("fileText", 18), title: "Homework & PDFs", sub: `${homework.length} assigned • ${pendingReviews} awaiting review`, badge: pendingReviews, attrs: `data-nav="TASKS" data-sub="HW"` })}
       </div>
-      ${hubHeader("Exams & Learning", "Testing, AI evaluation & doubt resolution")}
+      ${hubHeader("Exams & Learning", "Testing, paper checking & doubt resolution")}
       <div class="hub-list">
-        ${hubRow({ icon: "📨", title: "Test Requests", sub: "Review & approve faculty test requests", badge: pendingTestReqs.length, attrs: `data-nav="TASKS" data-sub="UPDATES"` })}
-        ${hubRow({ icon: "📣", title: "Exam Updates & Notices", sub: "Broadcast targeted circulars & dates", attrs: `data-nav="TASKS" data-sub="UPDATES"` })}
-        ${hubRow({ icon: "📄", title: "NCERT Paper Studio", sub: "Question bank, Sets A–E & OMR generator", attrs: `data-nav="PAPER_STUDIO"` })}
-        ${hubRow({ icon: "⏱️", title: "Lecture Quizzes", sub: openQuizCount > 0 ? `${openQuizCount} live quiz(zes)` : "Timed end-of-lecture exit checks", badge: openQuizCount, attrs: `data-act="open-lecture-quizzes"` })}
-        ${hubRow({ icon: "✨", title: "AI Test Checker", sub: "Scan & grade handwritten test papers", attrs: `data-nav="AI_CHECKER"` })}
-        ${hubRow({ icon: "💬", title: "Student Doubts Inbox", sub: pendingDoubts > 0 ? `${pendingDoubts} pending student doubt(s)` : "All doubts answered", badge: pendingDoubts, highlight: pendingDoubts > 0, attrs: `data-nav="DOUBTS"` })}
+        ${hubRow({ icon: svgIcon("laptop", 18), title: "Online Home Tests", sub: openOnlineTestsCount > 0 ? `${openOnlineTestsCount} active test(s) open` : "Assign remote timed tests & grade", badge: openOnlineTestsCount, attrs: `data-nav="ONLINE_TESTS"` })}
+        ${hubRow({ icon: svgIcon("fileCheck", 18), title: "Checked Papers & Practice", sub: pendingPracticeCount > 0 ? `${pendingPracticeCount} practice PDF(s) pending` : "Publish checked papers & deadline rule", badge: pendingPracticeCount, attrs: `data-nav="CHECKED_PAPERS"` })}
+        ${hubRow({ icon: svgIcon("send", 18), title: "Test Requests", sub: "Review & approve faculty test requests", badge: pendingTestReqs.length, attrs: `data-nav="TASKS" data-sub="UPDATES"` })}
+        ${hubRow({ icon: svgIcon("megaphone", 18), title: "Exam Updates & Notices", sub: "Broadcast targeted circulars & dates", attrs: `data-nav="TASKS" data-sub="UPDATES"` })}
+        ${hubRow({ icon: svgIcon("clipboard", 18), title: "NCERT Paper Studio", sub: "Question bank, Sets A–E & OMR generator", attrs: `data-nav="PAPER_STUDIO"` })}
+        ${hubRow({ icon: svgIcon("timer", 18), title: "Lecture Quizzes", sub: openQuizCount > 0 ? `${openQuizCount} live quiz(zes)` : "Timed end-of-lecture exit checks", badge: openQuizCount, attrs: `data-act="open-lecture-quizzes"` })}
+        ${hubRow({ icon: svgIcon("sparkles", 18), title: "AI Test Checker", sub: "Scan & grade handwritten test papers", attrs: `data-nav="AI_CHECKER"` })}
+        ${hubRow({ icon: svgIcon("message", 18), title: "Student Doubts Inbox", sub: pendingDoubts > 0 ? `${pendingDoubts} pending student doubt(s)` : "All doubts answered", badge: pendingDoubts, highlight: pendingDoubts > 0, attrs: `data-nav="DOUBTS"` })}
       </div>
     `;
   }
@@ -190,18 +209,19 @@ export function renderTeacherView(state) {
       <div class="hero-card">
         <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>Faculty Workspace</span></div>
         <div class="hero-title">Classes</div>
-        <div class="hero-subtitle">Daily teaching workflows & student tracking</div>
+        <div class="hero-subtitle">Daily teaching workflows, timetable & student tracking</div>
       </div>
       ${hubHeader("Daily", "Attendance, schedule & assignments")}
       <div class="hub-list">
-        ${hubRow({ icon: "📅", title: "Attendance", sub: "Standard-wise Present-Only roster", attrs: `data-nav="ATTENDANCE"` })}
-        ${hubRow({ icon: "🗓️", title: "Batches & Timetables", sub: `${batches.length} scheduled batch(es)`, attrs: `data-act="open-edit-batches"` })}
-        ${hubRow({ icon: "📝", title: "Homework & PDFs", sub: pendingReviews > 0 ? `${pendingReviews} submission(s) waiting` : `${homework.length} assigned`, badge: pendingReviews, attrs: `data-nav="TASKS" data-sub="HW"` })}
+        ${hubRow({ icon: svgIcon("calendarCheck", 18), title: "Attendance", sub: "Standard-wise Present-Only roster", attrs: `data-nav="ATTENDANCE"` })}
+        ${hubRow({ icon: svgIcon("calendar", 18), title: "Class Timetable", sub: "Weekly Mon–Sun lecture schedule", attrs: `data-nav="TIMETABLE"` })}
+        ${hubRow({ icon: svgIcon("layers", 18), title: "Batches & Timetables", sub: `${batches.length} scheduled batch(es)`, attrs: `data-act="open-edit-batches"` })}
+        ${hubRow({ icon: svgIcon("fileText", 18), title: "Homework & PDFs", sub: pendingReviews > 0 ? `${pendingReviews} submission(s) waiting` : `${homework.length} assigned`, badge: pendingReviews, attrs: `data-nav="TASKS" data-sub="HW"` })}
       </div>
       ${hubHeader("Tracking", "Performance & test coordination")}
       <div class="hub-list">
-        ${hubRow({ icon: "⚠️", title: "At-Risk Monitor", sub: atRiskCount > 0 ? `${atRiskCount} student(s) flagged` : "All students on track", badge: atRiskCount, highlight: atRiskCount > 0, attrs: `data-act="open-at-risk"` })}
-        ${hubRow({ icon: "📊", title: "Test Results & Requests", sub: "Publish marks & request scheduled tests", badge: pendingTestReqs.length, attrs: `data-nav="TASKS" data-sub="RESULTS"` })}
+        ${hubRow({ icon: svgIcon("alertTriangle", 18), title: "At-Risk Monitor", sub: atRiskCount > 0 ? `${atRiskCount} student(s) flagged` : "All students on track", badge: atRiskCount, highlight: atRiskCount > 0, attrs: `data-act="open-at-risk"` })}
+        ${hubRow({ icon: svgIcon("barChart", 18), title: "Test Results & Requests", sub: "Publish marks & request scheduled tests", badge: pendingTestReqs.length, attrs: `data-nav="TASKS" data-sub="RESULTS"` })}
       </div>
     `;
   }
@@ -211,47 +231,43 @@ export function renderTeacherView(state) {
       <div class="hero-card">
         <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>AI Teaching Suite</span></div>
         <div class="hero-title">Tests & AI</div>
-        <div class="hero-subtitle">Paper studio, AI checker, quizzes & doubts</div>
+        <div class="hero-subtitle">Online tests, checked papers, paper studio, quizzes & doubts</div>
       </div>
       ${hubHeader("Assessments", "Create, conduct & evaluate tests")}
       <div class="hub-list">
-        ${hubRow({ icon: "✨", title: "AI Test Checker", sub: "Scan & evaluate handwritten answer sheets", attrs: `data-nav="AI_CHECKER"` })}
-        ${hubRow({ icon: "📄", title: "NCERT Paper Studio", sub: "Build Sets A–E & OMR sheets", attrs: `data-nav="PAPER_STUDIO"` })}
-        ${hubRow({ icon: "⏱️", title: "Lecture Quizzes", sub: openQuizCount > 0 ? `${openQuizCount} live quiz(zes)` : "Timed end-of-lecture quizzes", badge: openQuizCount, attrs: `data-act="open-lecture-quizzes"` })}
+        ${hubRow({ icon: svgIcon("laptop", 18), title: "Online Home Tests", sub: openOnlineTestsCount > 0 ? `${openOnlineTestsCount} active test(s)` : "Assign remote timed tests & grade", badge: openOnlineTestsCount, attrs: `data-nav="ONLINE_TESTS"` })}
+        ${hubRow({ icon: svgIcon("fileCheck", 18), title: "Checked Papers & Practice", sub: pendingPracticeCount > 0 ? `${pendingPracticeCount} practice PDF(s) pending` : "Publish checked papers & verify PDFs", badge: pendingPracticeCount, attrs: `data-nav="CHECKED_PAPERS"` })}
+        ${hubRow({ icon: svgIcon("sparkles", 18), title: "AI Test Checker", sub: "Scan & evaluate handwritten answer sheets", attrs: `data-nav="AI_CHECKER"` })}
+        ${hubRow({ icon: svgIcon("clipboard", 18), title: "NCERT Paper Studio", sub: "Build Sets A–E & OMR sheets", attrs: `data-nav="PAPER_STUDIO"` })}
+        ${hubRow({ icon: svgIcon("timer", 18), title: "Lecture Quizzes", sub: openQuizCount > 0 ? `${openQuizCount} live quiz(zes)` : "Timed end-of-lecture quizzes", badge: openQuizCount, attrs: `data-act="open-lecture-quizzes"` })}
       </div>
       ${hubHeader("Doubts", "Direct student Q&A")}
       <div class="hub-list">
-        ${hubRow({ icon: "💬", title: "Ask a Doubt Inbox", sub: pendingDoubts > 0 ? `${pendingDoubts} doubt(s) waiting for reply` : "All student doubts answered", badge: pendingDoubts, highlight: pendingDoubts > 0, attrs: `data-nav="DOUBTS"` })}
+        ${hubRow({ icon: svgIcon("message", 18), title: "Ask a Doubt Inbox", sub: pendingDoubts > 0 ? `${pendingDoubts} doubt(s) waiting for reply` : "All student doubts answered", badge: pendingDoubts, highlight: pendingDoubts > 0, attrs: `data-nav="DOUBTS"` })}
       </div>
     `;
   }
 
   if (tab === "INBOX") {
-    return `
-      <div class="hero-card">
-        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>Central Alerts</span></div>
-        <div class="hero-title">Admin Inbox</div>
-        <div class="hero-subtitle">Pending approvals, online payments, doubts & at-risk flags</div>
-      </div>
-      <div class="hub-list">
-        ${hubRow({ icon: "⚠️", title: "At-Risk Monitor", sub: atRiskCount > 0 ? `${atRiskCount} student(s) currently flagged` : "All students on track", badge: atRiskCount, highlight: atRiskCount > 0, attrs: `data-act="open-at-risk"` })}
-        ${hubRow({ icon: "💳", title: "Pending Online Payments", sub: pendingOnlinePayments.length > 0 ? `${pendingOnlinePayments.length} Razorpay payment(s) to verify` : "No pending verifications", badge: pendingOnlinePayments.length, highlight: pendingOnlinePayments.length > 0, attrs: `data-nav="FEES"` })}
-        ${hubRow({ icon: "📨", title: "Test Requests", sub: pendingTestReqs.length > 0 ? `${pendingTestReqs.length} awaiting admin decision` : "No pending test requests", badge: pendingTestReqs.length, attrs: `data-nav="TASKS" data-sub="UPDATES"` })}
-        ${hubRow({ icon: "💬", title: "Unanswered Doubts", sub: pendingDoubts > 0 ? `${pendingDoubts} student doubt(s) open` : "All doubts answered", badge: pendingDoubts, attrs: `data-nav="DOUBTS"` })}
-      </div>
-      ${pendingTeachers.length > 0 ? `
-        ${hubHeader("Pending Teacher Approvals", `${pendingTeachers.length} signup(s) awaiting review`)}
-        <div class="card col">
-          ${pendingTeachers.map((t) => `
-            <div class="row-between wrap list-row">
-              <div><strong>${esc(t.displayName)}</strong><div class="subtle">${esc(t.email)} • ${esc(branchLabel(t.branch))}</div></div>
-              <div class="row">
-                <button class="btn btn-sm" data-act="approve-teacher" data-uid="${esc(t.uid)}">Approve</button>
-                <button class="btn btn-outline btn-sm" data-act="reject-teacher" data-uid="${esc(t.uid)}">Reject</button>
-              </div>
-            </div>`).join("")}
-        </div>` : ""}
-    `;
+    return renderAdminInboxScreen(state);
+  }
+  if (tab === "ONLINE_TESTS") {
+    return renderTeacherOnlineTestsScreen(state);
+  }
+  if (tab === "CHECKED_PAPERS") {
+    return renderTeacherCheckedPapersScreen(state);
+  }
+  if (tab === "TIMETABLE") {
+    return renderTeacherTimetableScreen(state);
+  }
+  if (tab === "LEAVE") {
+    return renderTeacherLeaveScreen(state);
+  }
+  if (tab === "POPUPS" && isMainAdmin) {
+    return renderAcademyPopupsAdminScreen(state);
+  }
+  if (tab === "USAGE" && isMainAdmin) {
+    return renderUsageMonitoringScreen(state);
   }
 
   if (tab === "MORE") {
@@ -263,10 +279,13 @@ export function renderTeacherView(state) {
       </div>
 
       ${isMainAdmin ? `
-        ${hubHeader("People & Approvals", "Staff access & student risk monitor")}
+        ${hubHeader("People & Operations", "Staff access, leave, popups & monitoring")}
         <div class="hub-list">
-          ${hubRow({ icon: "⚠️", title: "At-Risk Monitor", sub: atRiskCount > 0 ? `${atRiskCount} student(s) flagged` : "All on track", badge: atRiskCount, highlight: atRiskCount > 0, attrs: `data-act="open-at-risk"` })}
-          ${hubRow({ icon: "📥", title: "Approvals & Inbox", sub: `${pendingTeachers.length} teacher request(s) pending`, badge: pendingTeachers.length, attrs: `data-nav="INBOX"` })}
+          ${hubRow({ icon: svgIcon("alertTriangle", 18), title: "At-Risk Monitor", sub: atRiskCount > 0 ? `${atRiskCount} student(s) flagged` : "All on track", badge: atRiskCount, highlight: atRiskCount > 0, attrs: `data-act="open-at-risk"` })}
+          ${hubRow({ icon: svgIcon("inbox", 18), title: "Approvals & Inbox", sub: `${openInboxCount} open alert(s) • ${pendingTeachers.length} teacher req`, badge: openInboxCount + pendingTeachers.length, attrs: `data-nav="INBOX"` })}
+          ${hubRow({ icon: svgIcon("calendarX", 18), title: "Leave Management", sub: pendingLeaveCount > 0 ? `${pendingLeaveCount} request(s) awaiting review` : "Student, parent & staff leaves", badge: pendingLeaveCount, highlight: pendingLeaveCount > 0, attrs: `data-nav="LEAVE"` })}
+          ${hubRow({ icon: svgIcon("megaphone", 18), title: "Announcement Popups", sub: `${activePopupCount} active popup(s) for students/parents`, attrs: `data-nav="POPUPS"` })}
+          ${hubRow({ icon: svgIcon("activity", 18), title: "Usage Monitoring", sub: "Active users & academy activity chart", attrs: `data-nav="USAGE"` })}
         </div>
 
         ${isPrimaryAdmin ? `
@@ -288,26 +307,27 @@ export function renderTeacherView(state) {
 
         ${hubHeader("Integrations & System", "Payments, cloud storage & exports")}
         <div class="hub-list">
-          ${hubRow({ icon: "💳", title: "Razorpay Settings", sub: rzpConfigured ? `Connected (${String(razorpayPublic.mode || "test").toUpperCase()})` : "Not configured yet", attrs: `data-act="open-razorpay-setup"` })}
-          ${hubRow({ icon: "📲", title: "Messaging Gateway Settings", sub: "WhatsApp/SMS absent alert setup (Not configured yet)", attrs: `data-act="open-messaging-gateway"` })}
-          ${hubRow({ icon: "☁️", title: "Google Drive Bridge", sub: driveConfigured ? "Connected for video solutions" : "Not configured yet", attrs: `data-act="open-drive-setup"` })}
-          ${hubRow({ icon: "🔔", title: "Notification Settings", sub: "Browser alert preferences", attrs: `data-act="open-notif-modal"` })}
-          ${hubRow({ icon: "⬇️", title: "Export Reports", sub: "Download PDF & CSV summaries", attrs: `data-act="open-export"` })}
+          ${hubRow({ icon: svgIcon("creditCard", 18), title: "Razorpay Settings", sub: rzpConfigured ? `Connected (${String(razorpayPublic.mode || "test").toUpperCase()})` : "Not configured yet", attrs: `data-act="open-razorpay-setup"` })}
+          ${hubRow({ icon: svgIcon("smartphone", 18), title: "Messaging Gateway Settings", sub: "WhatsApp/SMS absent alert setup (Not configured yet)", attrs: `data-act="open-messaging-gateway"` })}
+          ${hubRow({ icon: svgIcon("cloud", 18), title: "Google Drive Bridge", sub: driveConfigured ? "Connected for video solutions" : "Not configured yet", attrs: `data-act="open-drive-setup"` })}
+          ${hubRow({ icon: svgIcon("bell", 18), title: "Notification Settings", sub: "Browser alert preferences", attrs: `data-act="open-notif-modal"` })}
+          ${hubRow({ icon: svgIcon("download", 18), title: "Export Reports", sub: "Download PDF & CSV summaries", attrs: `data-act="open-export"` })}
         </div>
       ` : `
-        ${hubHeader("Updates", "Notices & announcements")}
+        ${hubHeader("Requests & Updates", "Leave, notices & alerts")}
         <div class="hub-list">
-          ${hubRow({ icon: "📣", title: "Announcements & Updates", sub: "View circulars & test reminders", attrs: `data-nav="TASKS" data-sub="UPDATES"` })}
-          ${hubRow({ icon: "🔔", title: "Notification Settings", sub: "Browser alert preferences", attrs: `data-act="open-notif-modal"` })}
+          ${hubRow({ icon: svgIcon("calendarX", 18), title: "My Leave Requests", sub: "Apply Casual/Approved leave & track status", attrs: `data-nav="LEAVE"` })}
+          ${hubRow({ icon: svgIcon("megaphone", 18), title: "Announcements & Updates", sub: "View circulars & test reminders", attrs: `data-nav="TASKS" data-sub="UPDATES"` })}
+          ${hubRow({ icon: svgIcon("bell", 18), title: "Notification Settings", sub: "Browser alert preferences", attrs: `data-act="open-notif-modal"` })}
         </div>
       `}
 
       ${hubHeader("Account & Appearance", "Profile, theme & session")}
       <div class="hub-list">
-        ${hubRow({ icon: state.dark ? "☀️" : "🌙", title: state.dark ? "Switch to Light Mode" : "Switch to Dark Mode", sub: state.dark ? "Dark Glass theme active" : "Light Glass theme active", attrs: `data-act="toggle-theme"` })}
-        ${hubRow({ icon: "✏️", title: "Edit Profile", sub: "Update name & branch details", attrs: `data-act="open-edit-profile"` })}
-        ${hubRow({ icon: "ℹ️", title: "About Academy", sub: "Branches, contact info & version", attrs: `data-act="open-about"` })}
-        ${hubRow({ icon: "↪", title: "Sign Out", sub: "Exit this portal session", attrs: `data-act="sign-out"` })}
+        ${hubRow({ icon: svgIcon(state.dark ? "sun" : "moon", 18), title: state.dark ? "Switch to Light Mode" : "Switch to Dark Mode", sub: state.dark ? "Dark Glass theme active" : "Light Glass theme active", attrs: `data-act="toggle-theme"` })}
+        ${hubRow({ icon: svgIcon("edit", 18), title: "Edit Profile", sub: "Update name & branch details", attrs: `data-act="open-edit-profile"` })}
+        ${hubRow({ icon: svgIcon("info", 18), title: "About Academy", sub: "Branches, contact info & version", attrs: `data-act="open-about"` })}
+        ${hubRow({ icon: svgIcon("logout", 18), title: "Sign Out", sub: "Exit this portal session", attrs: `data-act="sign-out"` })}
       </div>
     `;
   }
@@ -427,7 +447,7 @@ export function renderTeacherView(state) {
         </div>
       </div>
 
-      ${groups.length === 0 ? `<div class="card empty-state"><div class="empty-icon">👥</div><strong>No students in this selection</strong><div class="subtle">Try switching branch, board, or batch filters above.</div></div>` : `
+      ${groups.length === 0 ? `<div class="card empty-state"><div class="empty-icon">${svgIcon("users", 28)}</div><strong>No students in this selection</strong><div class="subtle">Try switching branch, board, or batch filters above.</div></div>` : `
         <div class="col-lg">
           ${groups.map((grp) => {
             const open = expandedMap[grp.grade] !== false;
@@ -443,7 +463,7 @@ export function renderTeacherView(state) {
                   </div>
                   <div class="row" style="gap:8px">
                     <span class="pill ${grp.presentCount > 0 ? "pill-accent" : "pill-info"}">${grp.presentCount}/${grp.visible.length}</span>
-                    <span class="att-chevron">▾</span>
+                    <span class="att-chevron">${svgIcon("chevronDown", 16)}</span>
                   </div>
                 </button>
                 ${open ? `
@@ -469,7 +489,7 @@ export function renderTeacherView(state) {
                           return `
                             <button type="button" class="att-present-row ${checked ? "is-present" : ""}" data-act="toggle-att-present" data-sid="${esc(s.id)}" aria-pressed="${checked}">
                               <div class="row" style="gap:10px;min-width:0;flex:1">
-                                <span class="att-checkbox" aria-hidden="true">${checked ? "✓" : ""}</span>
+                                <span class="att-checkbox" aria-hidden="true">${checked ? svgIcon("check", 14) : ""}</span>
                                 <div class="col" style="gap:2px;min-width:0">
                                   <strong class="truncate">${esc(s.fullName)}</strong>
                                   <span class="subtle truncate">${s.rollNumber ? `Roll #${esc(s.rollNumber)} • ` : ""}${esc(boardLabel(s.board))}${esc(stBadge)} • ${attendancePercent(s)}%</span>
@@ -560,7 +580,7 @@ export function renderTeacherView(state) {
     const dirBranch = state.dirBranch || null;
     const dirGrade = state.dirGrade || null;
     const dirStream = state.dirStream || null;
-    let crumb = `<div class="row wrap">${dirBranch ? `<button class="btn btn-outline btn-sm" data-act="dir-back">← Back</button>` : ""}<span class="mono-label muted">DIRECTORY${dirBranch ? ` / ${branchLabel(dirBranch)}` : ""}${dirGrade ? ` / ${dirGrade}TH` : ""}${dirStream ? ` / ${dirStream}` : ""}</span></div>`;
+    let crumb = `<div class="row wrap">${dirBranch ? `<button class="btn btn-outline btn-sm" data-act="dir-back">${svgIcon("arrowLeft", 15)} Back</button>` : ""}<span class="mono-label muted">DIRECTORY${dirBranch ? ` / ${branchLabel(dirBranch)}` : ""}${dirGrade ? ` / ${dirGrade}TH` : ""}${dirStream ? ` / ${dirStream}` : ""}</span></div>`;
     if (q) {
       const hits = students.filter((s) => `${s.fullName} ${s.studentPhone} ${s.parentPhone}`.toLowerCase().includes(q));
       return rzpBar + modeSwitch + crumb + renderStudentTableAndCards(hits);
@@ -602,7 +622,7 @@ export function renderTeacherView(state) {
       </div>
       ${sub === "HW" ? `
         <button class="btn btn-full" data-act="open-create-hw">+ Post Homework / PDF Worksheet</button>
-        ${homework.length === 0 ? `<div class="card empty-state"><div class="empty-icon">📝</div><strong>No homework posted yet</strong></div>` :
+        ${homework.length === 0 ? `<div class="card empty-state"><div class="empty-icon">${svgIcon("fileText", 28)}</div><strong>No homework posted yet</strong></div>` :
           homework.map((hw) => {
             const subs = submissions.filter((s) => s.homeworkId === hw.id);
             return `
@@ -681,7 +701,7 @@ export function renderTeacherView(state) {
           <strong style="font-family:var(--font-display);font-size:17px">Using AI Paper Checking</strong>
           <div class="notice info">For security, automated AI answer-sheet scanning runs exclusively in the Anadkat Academy Android app using Firebase AI Logic + App Check — so no Gemini API key is ever shipped inside browser code.</div>
           <div class="col subtle">
-            <div>1. Open the Android app → <strong>AI TEST CHECKER</strong> card.</div>
+            <div>1. Open the Android app &rarr; <strong>AI TEST CHECKER</strong> card.</div>
             <div>2. Scan or pick up to 6 answer sheet photos or a PDF + optional question key.</div>
             <div>3. Review question-by-question marks, adjust by ±0.5, and save directly to the student's Firestore <strong>Test Results</strong> — synced instantly to this web panel and iOS!</div>
           </div>
@@ -744,7 +764,7 @@ export function renderTeacherView(state) {
       <button class="chip ${filter === "SOLVED" ? "active" : ""}" data-act="doubt-filter" data-val="SOLVED">Solved</button>
       <button class="chip ${filter === "ALL" ? "active" : ""}" data-act="doubt-filter" data-val="ALL">All</button>
     </div>
-    ${filtered.length === 0 ? `<div class="card empty-state"><div class="empty-icon">🎉</div><strong>No doubts in this filter</strong></div>` :
+    ${filtered.length === 0 ? `<div class="card empty-state"><div class="empty-icon">${svgIcon("checkCircle", 28)}</div><strong>No doubts in this filter</strong></div>` :
       filtered.map((d) => {
         const hasVid = Boolean(d.solutionVideoDriveFileId && d.solutionVideoUrl && !d.videoDeletedAt);
         return `
@@ -761,11 +781,11 @@ export function renderTeacherView(state) {
             </div>
             ${d.message ? `<p style="font-size:13.5px">${esc(d.message)}</p>` : ""}
             ${d.followUpMessage ? `<div class="notice error"><strong>Follow-Up:</strong> ${esc(d.followUpMessage)}</div>` : ""}
-            ${hasVid ? `<span class="subtle">🎬 Video attached • ${esc(formatCountdown(d.videoDeleteAfter))}</span>` : ""}
+            ${hasVid ? `<span class="subtle row" style="gap:5px">${svgIcon("video", 14)} Video attached • ${esc(formatCountdown(d.videoDeleteAfter))}</span>` : ""}
             <div class="row wrap">
-              ${d.attachmentChunkCount > 0 ? `<button class="btn btn-outline btn-sm" data-act="open-doubt-q" data-id="${esc(d.id)}">📎 ${esc(d.attachmentName)} (${formatFileSize(d.attachmentSizeBytes)})</button>` : ""}
-              ${d.solutionChunkCount > 0 ? `<button class="btn btn-outline btn-sm" data-act="open-doubt-sol" data-id="${esc(d.id)}">📄 Solution PDF</button>` : ""}
-              ${hasVid ? `<button class="btn btn-outline btn-sm" data-act="play-doubt-video" data-id="${esc(d.id)}">▶ Preview Video</button>` : ""}
+              ${d.attachmentChunkCount > 0 ? `<button class="btn btn-outline btn-sm" data-act="open-doubt-q" data-id="${esc(d.id)}">${svgIcon("paperclip", 15)} ${esc(d.attachmentName)} (${formatFileSize(d.attachmentSizeBytes)})</button>` : ""}
+              ${d.solutionChunkCount > 0 ? `<button class="btn btn-outline btn-sm" data-act="open-doubt-sol" data-id="${esc(d.id)}">${svgIcon("fileText", 15)} Solution PDF</button>` : ""}
+              ${hasVid ? `<button class="btn btn-outline btn-sm" data-act="play-doubt-video" data-id="${esc(d.id)}">${svgIcon("play", 15)} Preview Video</button>` : ""}
               <button class="btn btn-sm" data-act="open-solve-doubt" data-id="${esc(d.id)}">${d.status === "SOLVED" ? "Update Reply" : "Solve (Text / PDF / Video)"}</button>
             </div>
           </div>`;
@@ -827,7 +847,7 @@ function renderPaperStudioTab(state) {
       </div>
     </div>
 
-    ${filtered.length === 0 ? `<div class="card empty-state"><div class="empty-icon">📄</div><strong>No questions match</strong><div class="subtle">Add questions manually or bulk import a CSV file to build printable papers & OMR sheets.</div></div>` :
+    ${filtered.length === 0 ? `<div class="card empty-state"><div class="empty-icon">${svgIcon("fileText", 28)}</div><strong>No questions match</strong><div class="subtle">Add questions manually or bulk import a CSV file to build printable papers & OMR sheets.</div></div>` :
       filtered.slice(0, 80).map((q) => {
         const inCart = cartIds.has(q.id);
         return `
@@ -839,14 +859,14 @@ function renderPaperStudioTab(state) {
                 <span class="pill pill-warning">${esc(sourceMeta(q.source).badge)}</span>
               </div>
               <div class="row">
-                <button class="btn btn-xs ${inCart ? "" : "btn-outline"}" data-act="toggle-cart-q" data-id="${esc(q.id)}">${inCart ? "✓ In Paper" : "+ Add to Paper"}</button>
+                <button class="btn btn-xs ${inCart ? "" : "btn-outline"}" data-act="toggle-cart-q" data-id="${esc(q.id)}">${inCart ? `${svgIcon("check", 13)} In Paper` : "+ Add to Paper"}</button>
                 <button class="btn btn-outline btn-xs" style="color:var(--danger)" data-act="delete-question" data-id="${esc(q.id)}">Del</button>
               </div>
             </div>
             ${q.chapter ? `<span class="subtle"><strong>${esc(q.chapter)}</strong>${q.sourceRef ? ` • ${esc(q.sourceRef)}` : ""}</span>` : ""}
             <p style="font-size:13.5px">${esc(q.questionText)}</p>
             ${Array.isArray(q.options) && q.options.length === 4 ? `
-              <div class="grid-2 subtle">${q.options.map((o, i) => `<div><strong>(${String.fromCharCode(65 + i)})</strong> ${esc(o)} ${Number(q.correctOptionIndex) === i ? "✓" : ""}</div>`).join("")}</div>` : ""}
+              <div class="grid-2 subtle">${q.options.map((o, i) => `<div><strong>(${String.fromCharCode(65 + i)})</strong> ${esc(o)} ${Number(q.correctOptionIndex) === i ? svgIcon("check", 13) : ""}</div>`).join("")}</div>` : ""}
           </div>`;
       }).join("")}
   `;
@@ -854,7 +874,7 @@ function renderPaperStudioTab(state) {
 
 function renderStudentTableAndCards(list) {
   if (list.length === 0) {
-    return `<div class="card empty-state"><div class="empty-icon">👥</div><strong>No students found</strong></div>`;
+    return `<div class="card empty-state"><div class="empty-icon">${svgIcon("users", 28)}</div><strong>No students found</strong></div>`;
   }
   const tableHtml = `
     <div class="table-wrap desktop-only">
@@ -906,20 +926,20 @@ function renderStudentTableAndCards(list) {
   return tableHtml + cardsHtml;
 }
 
-export function teacherDockItems(isMainAdmin, pendingDoubts, pendingOnlinePayments = 0) {
+export function teacherDockItems(isMainAdmin, pendingDoubts, pendingOnlinePayments = 0, openInboxCount = 0) {
   if (isMainAdmin) {
     return [
-      { id: "HOME", label: "Home", icon: "🏠", badge: 0, section: "MAIN", tag: "nav_tab_home" },
-      { id: "ACADEMICS", label: "Academics", icon: "🎓", badge: pendingDoubts, section: "MAIN", tag: "nav_tab_academics" },
-      { id: "FEES", label: "Finance", icon: "💳", badge: pendingOnlinePayments, section: "MAIN", tag: "nav_tab_finance" },
-      { id: "INBOX", label: "Inbox", icon: "📥", badge: 0, section: "MAIN", tag: "nav_tab_inbox" },
-      { id: "MORE", label: "More", icon: "☰", badge: 0, section: "SETTINGS", tag: "nav_tab_more" }
+      { id: "HOME", label: "Home", icon: svgIcon("home", 20), badge: 0, section: "MAIN", tag: "nav_tab_home" },
+      { id: "ACADEMICS", label: "Academics", icon: svgIcon("graduation", 20), badge: pendingDoubts, section: "MAIN", tag: "nav_tab_academics" },
+      { id: "FEES", label: "Finance", icon: svgIcon("creditCard", 20), badge: pendingOnlinePayments, section: "MAIN", tag: "nav_tab_finance" },
+      { id: "INBOX", label: "Inbox", icon: svgIcon("inbox", 20), badge: openInboxCount, section: "MAIN", tag: "nav_tab_inbox" },
+      { id: "MORE", label: "More", icon: svgIcon("menu", 20), badge: 0, section: "SETTINGS", tag: "nav_tab_more" }
     ];
   }
   return [
-    { id: "HOME", label: "Home", icon: "🏠", badge: 0, section: "MAIN", tag: "nav_tab_home" },
-    { id: "CLASSES", label: "Classes", icon: "👥", badge: 0, section: "MAIN", tag: "nav_tab_classes" },
-    { id: "TESTS_AI", label: "Tests & AI", icon: "✨", badge: pendingDoubts, section: "MAIN", tag: "nav_tab_tests_ai" },
-    { id: "MORE", label: "More", icon: "☰", badge: 0, section: "SETTINGS", tag: "nav_tab_more" }
+    { id: "HOME", label: "Home", icon: svgIcon("home", 20), badge: 0, section: "MAIN", tag: "nav_tab_home" },
+    { id: "CLASSES", label: "Classes", icon: svgIcon("users", 20), badge: 0, section: "MAIN", tag: "nav_tab_classes" },
+    { id: "TESTS_AI", label: "Tests & AI", icon: svgIcon("sparkles", 20), badge: pendingDoubts, section: "MAIN", tag: "nav_tab_tests_ai" },
+    { id: "MORE", label: "More", icon: svgIcon("menu", 20), badge: 0, section: "SETTINGS", tag: "nav_tab_more" }
   ];
 }

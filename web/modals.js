@@ -7,6 +7,7 @@ import {
   attendancePercent, todayIso, driveDirectStreamUrl, drivePreviewUrl,
   extractDriveFileId
 } from "./data.js";
+import { svgIcon } from "./icons.js";
 
 function seniorStreamHiddenStyle(grade) {
   const g = Number(grade) || 0;
@@ -43,7 +44,7 @@ function modalShell(title, innerHtml, wide = false) {
       <div class="modal-card" ${wide ? 'style="max-width:680px"' : ""} role="dialog" aria-modal="true">
         <div class="row-between">
           <h3 style="font-size:18px">${esc(title)}</h3>
-          <button class="icon-btn surface" data-act="close-modal" aria-label="Close">✕</button>
+          <button class="icon-btn surface" data-act="close-modal" aria-label="Close">${svgIcon("x", 18)}</button>
         </div>
         ${innerHtml}
       </div>
@@ -78,9 +79,9 @@ export function renderNotifModal(state) {
         perm === "granted"
           ? "Live alerts are enabled on this device for new doubts, solved replies, attendance & fee reminders."
           : perm === "denied"
-            ? "Notifications are blocked in Safari/browser settings. Re-enable them in Settings → Notifications."
+            ? "Notifications are blocked in Safari/browser settings. Re-enable them in Settings &rarr; Notifications."
             : perm === "unsupported"
-              ? "Add this site to your iPhone Home Screen (Safari → Share → Add to Home Screen) on iOS 16.4+ to enable push alerts."
+              ? "Add this site to your iPhone Home Screen (Safari &rarr; Share &rarr; Add to Home Screen) on iOS 16.4+ to enable push alerts."
               : "Tap Enable Alerts below so doubts, replies, and exam notices alert you immediately."
       }</p>
     </div>
@@ -100,7 +101,7 @@ export function renderRazorpaySettingsModal(state) {
   const secret = state.razorpayAdminSecret || "";
   return modalShell("Razorpay Online Tuition Fees Setup", `
     <div class="notice info">
-      Keep <strong>RAZORPAY_KEY_ID</strong>, <strong>RAZORPAY_KEY_SECRET</strong>, and <strong>ADMIN_BRIDGE_SECRET</strong> inside Google Apps Script → Project Settings → Script Properties. Your secret never enters the APK or web browser!
+      Keep <strong>RAZORPAY_KEY_ID</strong>, <strong>RAZORPAY_KEY_SECRET</strong>, and <strong>ADMIN_BRIDGE_SECRET</strong> inside Google Apps Script &rarr; Project Settings &rarr; Script Properties. Your secret never enters the APK or web browser!
     </div>
     <form class="col-lg" id="form-razorpay-config">
       <div>
@@ -164,7 +165,7 @@ export function renderVideoPlayerModal(doubt, mode = "INSTANT") {
         <button class="${mode === "INSTANT" ? "active" : ""}" data-act="video-mode" data-val="INSTANT">Instant</button>
         <button class="${mode === "DRIVE" ? "active" : ""}" data-act="video-mode" data-val="DRIVE">Drive</button>
       </div>
-      <span class="subtle">⏱ ${esc(formatCountdown(doubt.videoDeleteAfter))}</span>
+      <span class="subtle row" style="gap:4px">${svgIcon("timer", 14)} ${esc(formatCountdown(doubt.videoDeleteAfter))}</span>
     </div>
     <div class="video-stage">
       ${mode === "INSTANT" && directUrl
@@ -447,7 +448,7 @@ export function renderReviewHomeworkModal(hw, subs) {
             <span class="pill ${s.status === "REVIEWED" ? "pill-success" : s.status === "NEEDS_REVISION" ? "pill-danger" : "pill-warning"}">${esc(s.status)}</span>
           </div>
           ${s.studentNote ? `<span class="subtle">${esc(s.studentNote)}</span>` : ""}
-          ${s.chunkCount > 0 ? `<button class="btn btn-outline btn-sm" type="button" data-act="open-sub-file" data-id="${esc(s.id)}">📄 Open ${esc(s.fileName || "PDF")}</button>` : ""}
+          ${s.chunkCount > 0 ? `<button class="btn btn-outline btn-sm" type="button" data-act="open-sub-file" data-id="${esc(s.id)}">${svgIcon("fileText", 15)} Open ${esc(s.fileName || "PDF")}</button>` : ""}
           <input class="input" name="teacherFeedback" maxlength="500" placeholder="Feedback note..." value="${esc(s.teacherFeedback || "")}" />
           <div class="row wrap">
             <select class="select flex-1" name="status">
@@ -810,7 +811,7 @@ export function renderAbsentAlertsSummaryModal(alerts = []) {
   return modalShell(`Absent Alerts (${items.length})`, `
     <div class="notice">
       <strong>Automated WhatsApp/SMS: Not configured yet</strong><br/>
-      In-app alerts have been queued for each student and linked parent below. Configure gateway secrets in <em>More → Messaging Gateway Settings</em> later for automatic SMS/WhatsApp dispatch. Until then, use the one-tap WhatsApp fallback below.
+      In-app alerts have been queued for each student and linked parent below. Configure gateway secrets in <em>More &rarr; Messaging Gateway Settings</em> later for automatic SMS/WhatsApp dispatch. Until then, use the one-tap WhatsApp fallback below.
     </div>
     <div class="col" style="max-height:55vh;overflow:auto">
       ${items.length === 0 ? `<div class="card subtle">No new absent alerts were queued.</div>` : items.map((it) => {

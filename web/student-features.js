@@ -2,6 +2,7 @@ import {
   esc, formatDisplayDate, formatTimestamp, formatFileSize,
   matchesStreamTarget, renderLineChartSvg, tsMillis, attendancePercent
 } from "./data.js";
+import { svgIcon } from "./icons.js";
 
 const DAYS = [
   { id: "MON", short: "Mon", full: "Monday" },
@@ -96,7 +97,7 @@ export function renderTimetableScreen(state, targetProfile, targetStudent, readO
       </div>
 
       ${daySlots.length === 0
-        ? `<div class="card empty-state"><div class="empty-icon">🗓️</div><strong>No classes on ${esc(DAYS.find((d) => d.id === day)?.full || day)}</strong><div class="subtle">Select another day to view scheduled lectures.</div></div>`
+        ? `<div class="card empty-state"><div class="empty-icon">${svgIcon("calendar", 28)}</div><strong>No classes on ${esc(DAYS.find((d) => d.id === day)?.full || day)}</strong><div class="subtle">Select another day to view scheduled lectures.</div></div>`
         : `<div class="col">
             ${daySlots.map((slot) => `
               <div class="card row-between wrap">
@@ -197,7 +198,7 @@ export function renderOnlineTestsScreen(state) {
             <strong style="font-size:16px">${esc(activeTest.title)}</strong>
             <span class="subtle">${esc(activeTest.subject)} • ${qs.length} question(s)</span>
           </div>
-          <span class="timer-badge ${remainingSec < 120 ? "danger" : ""}" id="online-test-timer">⏱ ${esc(formatRemainingSeconds(remainingSec))}</span>
+          <span class="timer-badge ${remainingSec < 120 ? "danger" : ""}" id="online-test-timer">${svgIcon("timer", 14)} ${esc(formatRemainingSeconds(remainingSec))}</span>
         </div>
 
         <div class="col-lg">
@@ -249,7 +250,7 @@ export function renderOnlineTestsScreen(state) {
       </div>
 
       ${tests.length === 0
-        ? `<div class="card empty-state"><div class="empty-icon">💻</div><strong>No online tests assigned</strong><div class="subtle">Open home tests for your class & stream will appear here.</div></div>`
+        ? `<div class="card empty-state"><div class="empty-icon">${svgIcon("laptop", 28)}</div><strong>No online tests assigned</strong><div class="subtle">Open home tests for your class & stream will appear here.</div></div>`
         : `<div class="col">
             ${tests.map((t) => {
               const sub = subs.find((s) => s.testId === t.id);
@@ -301,7 +302,7 @@ export function renderCheckedPapersScreen(state, readOnly = false) {
         </div>` : ""}
 
       ${papers.length === 0
-        ? `<div class="card empty-state"><div class="empty-icon">📝</div><strong>No checked papers yet</strong><div class="subtle">Evaluated exam papers will appear here once published by your teacher.</div></div>`
+        ? `<div class="card empty-state"><div class="empty-icon">${svgIcon("fileCheck", 28)}</div><strong>No checked papers yet</strong><div class="subtle">Evaluated exam papers will appear here once published by your teacher.</div></div>`
         : `<div class="col-lg">
             ${papers.map((p) => {
               const qs = safeParseJsonArray(p.questionsJson);
@@ -336,7 +337,7 @@ export function renderCheckedPapersScreen(state, readOnly = false) {
                   ${!readOnly && p.practiceStatus !== "NONE" ? `
                     <div class="col" style="gap:6px">
                       <button type="button" class="btn btn-outline btn-sm" data-act="open-practice-upload" data-id="${esc(p.id)}">
-                        📤 ${p.practicePdfName ? "Re-upload Practice PDF" : "Upload Solved Practice PDF"}
+                        ${svgIcon("upload", 15)} ${p.practicePdfName ? "Re-upload Practice PDF" : "Upload Solved Practice PDF"}
                       </button>
                       <span class="subtle" style="font-size:11.5px">Note: Automatic AI PDF checking runs on the Android app; uploaded PDFs here are saved for teacher/AI verification.</span>
                     </div>` : ""}
@@ -373,12 +374,12 @@ export function renderStudentLeaveScreen(state, labelFor = "Student") {
       </form>
 
       ${list.length === 0
-        ? `<div class="card empty-state"><div class="empty-icon">📆</div><strong>No leave requests yet</strong></div>`
+        ? `<div class="card empty-state"><div class="empty-icon">${svgIcon("calendarX", 28)}</div><strong>No leave requests yet</strong></div>`
         : `<div class="col">
             ${list.map((r) => `
               <div class="card col">
                 <div class="row-between wrap">
-                  <strong>${esc(formatDisplayDate(r.startDate))} → ${esc(formatDisplayDate(r.endDate))}</strong>
+                  <strong class="row" style="gap:6px">${esc(formatDisplayDate(r.startDate))} ${svgIcon("arrowRight", 14)} ${esc(formatDisplayDate(r.endDate))}</strong>
                   <span class="pill ${r.status === "APPROVED" ? "pill-success" : r.status === "REJECTED" ? "pill-danger" : "pill-warning"}">${esc(r.status)}</span>
                 </div>
                 <span class="subtle">${esc(r.reason)}</span>
@@ -419,7 +420,7 @@ export function renderAskAiWebNoticeCard() {
   return `
     <div class="card col">
       <div class="row-between wrap">
-        <strong style="font-size:15px">✨ Ask AI MIT Sir</strong>
+        <strong class="row" style="font-size:15px;gap:6px">${svgIcon("sparkles", 17)} Ask AI MIT Sir</strong>
         <span class="pill pill-warning">Android App Feature</span>
       </div>
       <div class="subtle">

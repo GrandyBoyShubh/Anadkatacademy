@@ -6,13 +6,14 @@ import {
   renderTimetableScreen, renderPerformanceScreen, renderCheckedPapersScreen,
   renderStudentLeaveScreen, todayDayId, slotSortMinutes, recordMatchesStudent
 } from "./student-features.js";
+import { svgIcon } from "./icons.js";
 
 export function parentDockItems(alertCount = 0) {
   return [
-    { id: "HOME", label: "Home", icon: "⌂", badge: alertCount > 0 ? Math.min(alertCount, 9) : 0, tag: "nav_tab_home" },
-    { id: "ACADEMICS", label: "Academics", icon: "🎓", badge: 0, tag: "nav_tab_academics" },
-    { id: "FINANCE", label: "Finance", icon: "💳", badge: 0, tag: "nav_tab_finance" },
-    { id: "MORE", label: "More", icon: "⊞", badge: 0, tag: "nav_tab_more" }
+    { id: "HOME", label: "Home", icon: svgIcon("home", 20), badge: alertCount > 0 ? Math.min(alertCount, 9) : 0, tag: "nav_tab_home" },
+    { id: "ACADEMICS", label: "Academics", icon: svgIcon("graduation", 20), badge: 0, tag: "nav_tab_academics" },
+    { id: "FINANCE", label: "Finance", icon: svgIcon("creditCard", 20), badge: 0, tag: "nav_tab_finance" },
+    { id: "MORE", label: "More", icon: svgIcon("grid", 20), badge: 0, tag: "nav_tab_more" }
   ];
 }
 
@@ -24,8 +25,8 @@ export function renderParentAwaitingLink(state) {
         <div class="hero-top-row">
           <span class="hero-eyebrow"><span class="hero-dot"></span>Parent / Guardian Portal</span>
           <div class="hero-actions" style="display:flex">
-            <button class="icon-btn" data-act="toggle-theme" title="Toggle theme">${state.dark ? "☀️" : "🌙"}</button>
-            <button class="icon-btn" data-act="sign-out" title="Sign out">↪</button>
+            <button class="icon-btn" data-act="toggle-theme" title="Toggle theme" aria-label="Toggle theme">${svgIcon(state.dark ? "sun" : "moon", 18)}</button>
+            <button class="icon-btn" data-act="sign-out" title="Sign out" aria-label="Sign out">${svgIcon("logout", 18)}</button>
           </div>
         </div>
         <div class="hero-title">Awaiting Admin Link</div>
@@ -98,11 +99,11 @@ export function renderParentView(state) {
         <span class="hub-row-sub">${esc(subText)}</span>
       </span>
       ${badge > 0 ? `<span class="hub-row-badge">${badge}</span>` : ""}
-      <span class="hub-row-chevron">›</span>
+      <span class="hub-row-chevron">${svgIcon("chevronRight", 16)}</span>
     </button>`;
   const pBack = (title, parentLabel) => `
     <div class="hub-back-bar">
-      <button type="button" class="hub-back-btn" data-act="parent-sub" data-val="">← ${esc(parentLabel)}</button>
+      <button type="button" class="hub-back-btn" data-act="parent-sub" data-val="">${svgIcon("arrowLeft", 15)} ${esc(parentLabel)}</button>
       <span class="hub-back-title">${esc(title)}</span>
     </div>`;
 
@@ -117,8 +118,8 @@ export function renderParentView(state) {
         <div class="hero-top-row">
           <span class="hero-eyebrow"><span class="hero-dot"></span>Parent View (Read-Only) • ${esc(batchDisplayLabel(child.board, child.grade, child.stream, child.branch))}</span>
           <div class="hero-actions mobile-only" style="display:flex">
-            <button class="icon-btn" data-act="toggle-theme" title="Toggle theme">${state.dark ? "☀️" : "🌙"}</button>
-            <button class="icon-btn" data-act="sign-out" title="Sign out">↪</button>
+            <button class="icon-btn" data-act="toggle-theme" title="Toggle theme" aria-label="Toggle theme">${svgIcon(state.dark ? "sun" : "moon", 18)}</button>
+            <button class="icon-btn" data-act="sign-out" title="Sign out" aria-label="Sign out">${svgIcon("logout", 18)}</button>
           </div>
         </div>
         <div class="hero-body">
@@ -153,22 +154,22 @@ export function renderParentView(state) {
       ${pHubHeader("Instant Absent Alerts", "Live notifications when attendance is saved")}
       <div class="hub-list">
         ${absentAlerts.length === 0
-          ? pHubRow({ icon: "✅", title: "No recent absent alerts", subText: "Alerts appear here immediately if absent or late.", attrs: `data-act="parent-go" data-tab="ACADEMICS" data-sub="ATTENDANCE"` })
-          : absentAlerts.slice(0, 3).map((a) => pHubRow({ icon: "⚠️", title: a.title || "Attendance Alert", subText: a.message || "", highlight: true, attrs: `data-act="parent-go" data-tab="MORE" data-sub="ALERTS"` })).join("")}
+          ? pHubRow({ icon: svgIcon("checkCircle", 18), title: "No recent absent alerts", subText: "Alerts appear here immediately if absent or late.", attrs: `data-act="parent-go" data-tab="ACADEMICS" data-sub="ATTENDANCE"` })
+          : absentAlerts.slice(0, 3).map((a) => pHubRow({ icon: svgIcon("alertTriangle", 18), title: a.title || "Attendance Alert", subText: a.message || "", highlight: true, attrs: `data-act="parent-go" data-tab="MORE" data-sub="ALERTS"` })).join("")}
       </div>
 
       ${pHubHeader("Today's Timetable", "Scheduled lectures")}
       <div class="hub-list">
         ${todaySlots.length === 0
-          ? pHubRow({ icon: "🗓️", title: "No classes scheduled today", subText: "Tap to view full weekly timetable", attrs: `data-act="parent-go" data-tab="ACADEMICS" data-sub="TIMETABLE"` })
-          : todaySlots.map((s) => pHubRow({ icon: "🕒", title: s.subject, subText: `${s.startTime} – ${s.endTime}${s.teacherName ? ` • ${s.teacherName}` : ""}`, attrs: `data-act="parent-go" data-tab="ACADEMICS" data-sub="TIMETABLE"` })).join("")}
+          ? pHubRow({ icon: svgIcon("calendar", 18), title: "No classes scheduled today", subText: "Tap to view full weekly timetable", attrs: `data-act="parent-go" data-tab="ACADEMICS" data-sub="TIMETABLE"` })
+          : todaySlots.map((s) => pHubRow({ icon: svgIcon("clock", 18), title: s.subject, subText: `${s.startTime} – ${s.endTime}${s.teacherName ? ` • ${s.teacherName}` : ""}`, attrs: `data-act="parent-go" data-tab="ACADEMICS" data-sub="TIMETABLE"` })).join("")}
       </div>
 
       ${pHubHeader("Latest Announcements")}
       <div class="hub-list">
         ${childUpdates.slice(0, 2).length === 0
-          ? pHubRow({ icon: "📣", title: "No announcements yet", subText: "Academy circulars appear here.", attrs: `data-act="parent-go" data-tab="MORE" data-sub="ALERTS"` })
-          : childUpdates.slice(0, 2).map((u) => pHubRow({ icon: "📣", title: u.title, subText: u.message || "", attrs: `data-act="parent-go" data-tab="MORE" data-sub="ALERTS"` })).join("")}
+          ? pHubRow({ icon: svgIcon("megaphone", 18), title: "No announcements yet", subText: "Academy circulars appear here.", attrs: `data-act="parent-go" data-tab="MORE" data-sub="ALERTS"` })
+          : childUpdates.slice(0, 2).map((u) => pHubRow({ icon: svgIcon("megaphone", 18), title: u.title, subText: u.message || "", attrs: `data-act="parent-go" data-tab="MORE" data-sub="ALERTS"` })).join("")}
       </div>
     `;
   }
@@ -185,7 +186,7 @@ export function renderParentView(state) {
           ${renderDonutSvg(attPct, 58)}
         </div>
         ${absentAlerts.length ? `${pHubHeader("Absent / Late Alerts")}<div class="col">${absentAlerts.slice(0, 10).map((a) => `
-          <div class="card col"><strong>⚠️ ${esc(a.title)}</strong><span class="subtle">${esc(a.message)}</span></div>`).join("")}</div>` : ""}
+          <div class="card col"><strong class="row" style="gap:6px">${svgIcon("alertTriangle", 16)} ${esc(a.title)}</strong><span class="subtle">${esc(a.message)}</span></div>`).join("")}</div>` : ""}
         ${pHubHeader("Session History")}
         ${sortedAtt.length === 0 ? `<div class="card subtle">No attendance history yet.</div>` : `<div class="col">
           ${sortedAtt.slice(0, 90).map((r) => `
@@ -241,14 +242,14 @@ export function renderParentView(state) {
       ${switcherHtml}
       ${pHubHeader("Daily Tracking")}
       <div class="hub-list">
-        ${pHubRow({ icon: "📅", title: "Attendance & Absent Alerts", subText: `${attPct}% (${Number(child.attendancePresent) || 0}/${Number(child.attendanceTotal) || 0})`, badge: absentAlerts.length, attrs: `data-act="parent-sub" data-val="ATTENDANCE"` })}
-        ${pHubRow({ icon: "🕒", title: "Class Timetable", subText: `Weekly schedule for Std ${child.grade}`, attrs: `data-act="parent-sub" data-val="TIMETABLE"` })}
-        ${pHubRow({ icon: "📄", title: "Homework Status", subText: `${(state.submissions || []).length} submitted of ${childHw.length}`, attrs: `data-act="parent-sub" data-val="HOMEWORK"` })}
+        ${pHubRow({ icon: svgIcon("calendarCheck", 18), title: "Attendance & Absent Alerts", subText: `${attPct}% (${Number(child.attendancePresent) || 0}/${Number(child.attendanceTotal) || 0})`, badge: absentAlerts.length, attrs: `data-act="parent-sub" data-val="ATTENDANCE"` })}
+        ${pHubRow({ icon: svgIcon("clock", 18), title: "Class Timetable", subText: `Weekly schedule for Std ${child.grade}`, attrs: `data-act="parent-sub" data-val="TIMETABLE"` })}
+        ${pHubRow({ icon: svgIcon("fileText", 18), title: "Homework Status", subText: `${(state.submissions || []).length} submitted of ${childHw.length}`, attrs: `data-act="parent-sub" data-val="HOMEWORK"` })}
       </div>
       ${pHubHeader("Tests & Performance")}
       <div class="hub-list">
-        ${pHubRow({ icon: "📈", title: "Results & Performance Graphs", subText: `${results.length} test(s) evaluated`, attrs: `data-act="parent-sub" data-val="RESULTS"` })}
-        ${pHubRow({ icon: "📝", title: "Checked Papers", subText: `${(state.checkedPapers || []).length} checked paper(s)`, attrs: `data-act="parent-sub" data-val="PAPERS"` })}
+        ${pHubRow({ icon: svgIcon("trendingUp", 18), title: "Results & Performance Graphs", subText: `${results.length} test(s) evaluated`, attrs: `data-act="parent-sub" data-val="RESULTS"` })}
+        ${pHubRow({ icon: svgIcon("fileCheck", 18), title: "Checked Papers", subText: `${(state.checkedPapers || []).length} checked paper(s)`, attrs: `data-act="parent-sub" data-val="PAPERS"` })}
       </div>`;
   }
 
@@ -306,13 +307,13 @@ export function renderParentView(state) {
     </div>
     ${pHubHeader("Requests & Notices")}
     <div class="hub-list">
-      ${pHubRow({ icon: "📆", title: "Child Leave Requests", subText: `${(state.leaveRequests || []).length} request(s)`, attrs: `data-act="parent-sub" data-val="LEAVE"` })}
-      ${pHubRow({ icon: "🔔", title: "Alerts & Announcements", subText: `${absentAlerts.length} absent alert(s) • ${childUpdates.length} notice(s)`, attrs: `data-act="parent-sub" data-val="ALERTS"` })}
+      ${pHubRow({ icon: svgIcon("calendarX", 18), title: "Child Leave Requests", subText: `${(state.leaveRequests || []).length} request(s)`, attrs: `data-act="parent-sub" data-val="LEAVE"` })}
+      ${pHubRow({ icon: svgIcon("bell", 18), title: "Alerts & Announcements", subText: `${absentAlerts.length} absent alert(s) • ${childUpdates.length} notice(s)`, attrs: `data-act="parent-sub" data-val="ALERTS"` })}
     </div>
     ${pHubHeader("Preferences & Account")}
     <div class="hub-list">
-      ${pHubRow({ icon: state.dark ? "☀️" : "🌙", title: state.dark ? "Switch to Light Mode" : "Switch to Dark Mode", subText: state.dark ? "Dark Glass theme active" : "Light Glass theme active", attrs: `data-act="toggle-theme"` })}
-      ${pHubRow({ icon: "ℹ️", title: "About Academy", subText: "Branches, timings & contact info", attrs: `data-act="open-about"` })}
-      ${pHubRow({ icon: "↪", title: "Sign Out", subText: state.profile.email || "Parent session", attrs: `data-act="sign-out"` })}
+      ${pHubRow({ icon: svgIcon(state.dark ? "sun" : "moon", 18), title: state.dark ? "Switch to Light Mode" : "Switch to Dark Mode", subText: state.dark ? "Dark Glass theme active" : "Light Glass theme active", attrs: `data-act="toggle-theme"` })}
+      ${pHubRow({ icon: svgIcon("info", 18), title: "About Academy", subText: "Branches, timings & contact info", attrs: `data-act="open-about"` })}
+      ${pHubRow({ icon: svgIcon("logout", 18), title: "Sign Out", subText: state.profile.email || "Parent session", attrs: `data-act="sign-out"` })}
     </div>`;
 }

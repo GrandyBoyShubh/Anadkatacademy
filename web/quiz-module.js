@@ -1,4 +1,5 @@
 import { esc, BOARDS, BRANCHES, SENIOR_STREAMS, computeGradeLabel, tsMillis, matchesStreamTarget } from "./data.js";
+import { svgIcon } from "./icons.js";
 
 export function decodeQuizQuestions(json) {
   try {
@@ -121,7 +122,7 @@ export function renderTeacherQuizzesScreen(state) {
   return `
     <div class="row-between wrap" style="margin-bottom:14px">
       <div class="row" style="gap:10px">
-        <button class="btn btn-outline btn-sm" data-act="close-lecture-quizzes">← Back</button>
+        <button class="btn btn-outline btn-sm" data-act="close-lecture-quizzes">${svgIcon("arrowLeft", 15)} Back</button>
         <div>
           <h2 style="margin:0;font-size:20px">Lecture Quizzes</h2>
           <div class="subtle">Timed end-of-lecture checks with anti-cheat leave-app lock</div>
@@ -176,7 +177,7 @@ export function renderTeacherQuizzesScreen(state) {
           </div>
           <div class="row wrap" style="gap:8px;font-size:12px">
             <span class="badge badge-info">${esc(q.questionCount)} Qs • ${formatMarks(q.totalMarks)}m</span>
-            <span class="badge badge-info">⏱ ${esc(q.durationMinutes)} min timer</span>
+            <span class="badge badge-info">${svgIcon("timer", 13)} ${esc(q.durationMinutes)} min timer</span>
             <span class="badge badge-warning">Before ${esc(formatQuizDeadline(q.availableUntil))}</span>
           </div>
           <div class="row-between wrap">
@@ -212,7 +213,7 @@ export function renderStudentQuizzesScreen(state) {
   return `
     <div class="row-between wrap" style="margin-bottom:14px">
       <div class="row" style="gap:10px">
-        <button class="btn btn-outline btn-sm" data-act="close-lecture-quizzes">← Back</button>
+        <button class="btn btn-outline btn-sm" data-act="close-lecture-quizzes">${svgIcon("arrowLeft", 15)} Back</button>
         <div>
           <h2 style="margin:0;font-size:20px">Lecture Quizzes</h2>
           <div class="subtle">Timed checks • Switching tabs or apps auto-submits</div>
@@ -221,7 +222,7 @@ export function renderStudentQuizzesScreen(state) {
     </div>
 
     <div class="card" style="margin-bottom:14px;border-color:var(--accent)">
-      <div style="font-weight:700;font-size:13px;color:var(--accent)">🛡 Anti-Cheat Protection Active</div>
+      <div class="row" style="gap:6px;font-weight:700;font-size:13px;color:var(--accent)">${svgIcon("shield", 16)} Anti-Cheat Protection Active</div>
       <div class="subtle">Leaving this tab, minimizing the browser, or switching apps during an active quiz immediately auto-submits your answers.</div>
     </div>
 
@@ -248,7 +249,7 @@ export function renderStudentQuizzesScreen(state) {
           </div>
           <div class="row wrap" style="gap:8px;font-size:12px">
             <span class="badge badge-info">${esc(q.questionCount)} Qs • ${formatMarks(q.totalMarks)}m</span>
-            <span class="badge badge-info">⏱ ${esc(q.durationMinutes)} min timer</span>
+            <span class="badge badge-info">${svgIcon("timer", 13)} ${esc(q.durationMinutes)} min timer</span>
             <span class="badge badge-warning">Before ${esc(formatQuizDeadline(q.availableUntil))}</span>
           </div>
           ${att?.status === "SUBMITTED" ? `
@@ -286,10 +287,10 @@ function renderStudentQuizRunner(state) {
       <div class="row-between wrap">
         <div>
           <div style="font-weight:700;font-size:16px">${esc(q.title)}</div>
-          <div class="subtle">🛡 Leave-tab / app-switch auto-submit active</div>
+          <div class="subtle row" style="gap:5px">${svgIcon("shield", 13)} Leave-tab / app-switch auto-submit active</div>
         </div>
         <span class="badge ${remSec <= 60 ? "badge-danger" : "badge-warning"}" id="quiz-live-timer" style="font-size:14px;padding:6px 12px">
-          ⏱ ${formatQuizCountdown(remSec)}
+          ${svgIcon("timer", 14)} ${formatQuizCountdown(remSec)}
         </span>
       </div>
       <div class="subtle">Question ${idx + 1} of ${questions.length} • ${answeredCount}/${questions.length} answered</div>
@@ -319,9 +320,9 @@ function renderStudentQuizRunner(state) {
     ` : ""}
 
     <div class="row-between wrap" style="gap:10px">
-      <button class="btn btn-outline" ${idx === 0 ? "disabled" : ""} data-act="quiz-prev-q">← Prev</button>
+      <button class="btn btn-outline" ${idx === 0 ? "disabled" : ""} data-act="quiz-prev-q">${svgIcon("arrowLeft", 15)} Prev</button>
       ${idx < questions.length - 1
-        ? `<button class="btn" data-act="quiz-next-q">Next →</button>`
+        ? `<button class="btn" data-act="quiz-next-q">Next ${svgIcon("arrowRight", 15)}</button>`
         : `<button class="btn btn-volt" data-act="quiz-manual-submit">Submit Quiz</button>`
       }
     </div>
@@ -340,7 +341,7 @@ function renderStudentQuizResult(quiz, att) {
   const labels = ["A", "B", "C", "D"];
   return `
     <div class="row-between wrap" style="margin-bottom:14px">
-      <button class="btn btn-outline btn-sm" data-act="close-quiz-result">← Back to Quizzes</button>
+      <button class="btn btn-outline btn-sm" data-act="close-quiz-result">${svgIcon("arrowLeft", 15)} Back to Quizzes</button>
     </div>
     <div class="card col" style="text-align:center;margin-bottom:14px">
       <div style="font-weight:700;font-size:17px">${esc(quiz.title)}</div>
@@ -384,7 +385,7 @@ export function renderQuizEditorModal(state) {
       <div class="modal-card modal-wide" onclick="event.stopPropagation()">
         <div class="modal-head">
           <h3>Create Lecture Quiz</h3>
-          <button class="icon-btn" data-act="close-modal">✕</button>
+          <button class="icon-btn" data-act="close-modal" aria-label="Close">${svgIcon("x", 18)}</button>
         </div>
         <form id="form-create-lecture-quiz" class="col" style="gap:10px">
           <label class="field"><span>Quiz Title *</span><input name="title" required placeholder="e.g., Quadratics Exit Check" /></label>
@@ -431,7 +432,7 @@ export function renderQuizEditorModal(state) {
                   <strong>Question ${i + 1}</strong>
                   <div class="row" style="gap:6px">
                     <input type="number" step="0.5" min="0.5" max="100" value="${q.marks}" data-qfield="marks" data-qidx="${i}" style="width:74px" aria-label="Marks" />
-                    ${drafts.length > 1 ? `<button type="button" class="btn btn-danger btn-sm" data-act="quiz-draft-rm-q" data-qidx="${i}">✕</button>` : ""}
+                    ${drafts.length > 1 ? `<button type="button" class="btn btn-danger btn-sm" data-act="quiz-draft-rm-q" data-qidx="${i}" aria-label="Remove">${svgIcon("x", 14)}</button>` : ""}
                   </div>
                 </div>
                 <textarea rows="2" placeholder="Question prompt..." data-qfield="text" data-qidx="${i}" required>${esc(q.text)}</textarea>
@@ -466,7 +467,7 @@ export function renderQuizResultsModal(state, quizId) {
       <div class="modal-card modal-wide" onclick="event.stopPropagation()">
         <div class="modal-head">
           <h3>${esc(quiz.title)} — Results</h3>
-          <button class="icon-btn" data-act="close-modal">✕</button>
+          <button class="icon-btn" data-act="close-modal" aria-label="Close">${svgIcon("x", 18)}</button>
         </div>
         ${list.length === 0 ? `<div class="subtle" style="padding:18px;text-align:center">No attempts yet.</div>` : list.map((a) => {
           const meta = reasonMeta(a.submitReason);

@@ -1697,4 +1697,36 @@ p { margin: 0; }
   z-index: 95;
 }
 
+/* Unified SVG icon alignment */
+.svg-ico {
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+  stroke: currentColor;
+}
+.hub-row-icon .svg-ico {
+  width: 20px;
+  height: 20px;
+}
+.hub-row-chevron .svg-ico {
+  width: 16px;
+  height: 16px;
+}
+.empty-icon .svg-ico {
+  width: 28px;
+  height: 28px;
+}
+.btn .svg-ico,
+.icon-btn .svg-ico,
+.dock-btn .svg-ico,
+.sb-btn .svg-ico,
+.hub-quick-btn .svg-ico,
+.hub-back-btn .svg-ico,
+.badge .svg-ico,
+.pill .svg-ico,
+.timer-badge .svg-ico {
+  pointer-events: none;
+}
+
+
 

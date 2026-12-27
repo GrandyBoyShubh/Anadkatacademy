@@ -1,4 +1,5 @@
 import { BRANCHES, esc, branchLabel, batchDisplayLabel, formatInr, attendancePercent } from "./data.js";
+import { svgIcon } from "./icons.js";
 
 export function evaluateAtRiskStudents(state, opts = {}) {
   const perfThreshold = Number(opts.perfThreshold) || Number(state.atRiskPerfThreshold) || 60;
@@ -118,7 +119,7 @@ export function renderAtRiskScreen(state) {
   return `
     <div class="row-between wrap" style="margin-bottom:14px">
       <div class="row" style="gap:10px">
-        <button class="btn btn-outline btn-sm" data-act="close-at-risk">← Back</button>
+        <button class="btn btn-outline btn-sm" data-act="close-at-risk">${svgIcon("arrowLeft", 15)} Back</button>
         <div>
           <h2 style="margin:0;font-size:20px">At-Risk Students</h2>
           <div class="subtle">${critCount + watchCount} flagged out of ${scoped.length} students</div>
@@ -203,7 +204,7 @@ export function renderAtRiskScreen(state) {
           </div>
           ${a.reasons.length ? `<div class="subtle" style="line-height:1.5">${a.reasons.map((r) => `• ${esc(r)}`).join("<br/>")}</div>` : ""}
           <div class="row wrap" style="gap:8px">
-            ${phone ? `<a class="btn btn-outline btn-sm" href="tel:${esc(phone)}">📞 ${st.parentPhone ? "Call Parent" : "Call"}</a>` : ""}
+            ${phone ? `<a class="btn btn-outline btn-sm" href="tel:${esc(phone)}">${svgIcon("phone", 14)} ${st.parentPhone ? "Call Parent" : "Call"}</a>` : ""}
             ${isMainAdmin ? `<button class="btn btn-sm" data-act="open-student-detail" data-id="${esc(st.id)}">View Profile</button>` : ""}
           </div>
         </div>

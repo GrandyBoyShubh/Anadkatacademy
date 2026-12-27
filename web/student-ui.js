@@ -11,6 +11,7 @@ import {
   renderCheckedPapersScreen, renderStudentLeaveScreen, renderAskAiWebNoticeCard,
   recordMatchesStudent
 } from "./student-features.js";
+import { svgIcon } from "./icons.js";
 
 export function renderStudentView(state) {
   const {
@@ -68,11 +69,11 @@ export function renderStudentView(state) {
         <span class="hub-row-sub">${esc(sub)}</span>
       </span>
       ${badge > 0 ? `<span class="hub-row-badge">${badge}</span>` : ""}
-      <span class="hub-row-chevron">›</span>
+      <span class="hub-row-chevron">${svgIcon("chevronRight", 16)}</span>
     </button>`;
   const sBackBar = (parentTab, parentLabel, title) => `
     <div class="hub-back-bar">
-      <button type="button" class="hub-back-btn" data-nav="${esc(parentTab)}">← ${esc(parentLabel)}</button>
+      <button type="button" class="hub-back-btn" data-nav="${esc(parentTab)}">${svgIcon("arrowLeft", 15)} ${esc(parentLabel)}</button>
       <span class="hub-back-title">${esc(title)}</span>
     </div>`;
 
@@ -104,8 +105,8 @@ export function renderStudentView(state) {
         <div class="hero-top-row">
           <span class="hero-eyebrow"><span class="hero-dot"></span>${esc(batchDisplayLabel(profile.board, profile.grade, profile.stream, profile.branch))}</span>
           <div class="hero-actions mobile-only" style="display:flex">
-            <button class="icon-btn" data-act="toggle-theme" title="Toggle theme">${state.dark ? "☀️" : "🌙"}</button>
-            <button class="icon-btn" data-act="sign-out" title="Sign out">↪</button>
+            <button class="icon-btn" data-act="toggle-theme" title="Toggle theme" aria-label="Toggle theme">${svgIcon(state.dark ? "sun" : "moon", 18)}</button>
+            <button class="icon-btn" data-act="sign-out" title="Sign out" aria-label="Sign out">${svgIcon("logout", 18)}</button>
           </div>
         </div>
         <div class="hero-body">
@@ -149,16 +150,16 @@ export function renderStudentView(state) {
         ${pendingPdfCount === 0 && openQuizCount === 0
           ? `<div class="card row-between"><span class="subtle">You're all caught up right now.</span><span class="pill pill-success">Clear</span></div>`
           : `
-            ${pendingPdfCount > 0 ? sHubRow({ icon: "📄", title: "Homework PDFs Due", sub: `${pendingPdfCount} assignment(s) awaiting upload`, badge: pendingPdfCount, highlight: true, attrs: `data-nav="STUDY"` }) : ""}
-            ${openQuizCount > 0 ? sHubRow({ icon: "⏱️", title: "Lecture Quizzes Open", sub: `${openQuizCount} timed quiz(zes) ready to attempt`, badge: openQuizCount, highlight: true, attrs: `data-act="open-lecture-quizzes"` }) : ""}
+            ${pendingPdfCount > 0 ? sHubRow({ icon: svgIcon("fileText", 18), title: "Homework PDFs Due", sub: `${pendingPdfCount} assignment(s) awaiting upload`, badge: pendingPdfCount, highlight: true, attrs: `data-nav="STUDY"` }) : ""}
+            ${openQuizCount > 0 ? sHubRow({ icon: svgIcon("timer", 18), title: "Lecture Quizzes Open", sub: `${openQuizCount} timed quiz(zes) ready to attempt`, badge: openQuizCount, highlight: true, attrs: `data-act="open-lecture-quizzes"` }) : ""}
           `}
       </div>
 
       ${sHubHeader("Latest Alerts", "Recent announcements from the academy")}
       <div class="hub-list">
         ${latestTwo.length === 0
-          ? sHubRow({ icon: "📣", title: "No recent announcements", sub: "Tap to view alerts archive", attrs: `data-nav="ALERTS"` })
-          : latestTwo.map((u) => sHubRow({ icon: "📣", title: u.title || "Academy Update", sub: u.message || "", attrs: `data-nav="ALERTS"` })).join("")}
+          ? sHubRow({ icon: svgIcon("megaphone", 18), title: "No recent announcements", sub: "Tap to view alerts archive", attrs: `data-nav="ALERTS"` })
+          : latestTwo.map((u) => sHubRow({ icon: svgIcon("megaphone", 18), title: u.title || "Academy Update", sub: u.message || "", attrs: `data-nav="ALERTS"` })).join("")}
       </div>
     `;
   } else if (tab === "LEARN") {
@@ -170,17 +171,17 @@ export function renderStudentView(state) {
       </div>
       ${sHubHeader("Daily Work", "Assignments, schedule & attendance")}
       <div class="hub-list">
-        ${sHubRow({ icon: "📄", title: "Homework & PDFs", sub: pendingPdfCount > 0 ? `${pendingPdfCount} PDF upload(s) pending` : "View worksheets & submit PDFs", badge: pendingPdfCount, highlight: pendingPdfCount > 0, attrs: `data-nav="STUDY"` })}
-        ${sHubRow({ icon: "🗓️", title: "Class Timetable", sub: "Weekly Mon–Sun schedule (read-only)", attrs: `data-nav="TIMETABLE"` })}
-        ${sHubRow({ icon: "📅", title: "Attendance History", sub: `Current attendance: ${attPct}%`, attrs: `data-nav="ATTENDANCE"` })}
+        ${sHubRow({ icon: svgIcon("fileText", 18), title: "Homework & PDFs", sub: pendingPdfCount > 0 ? `${pendingPdfCount} PDF upload(s) pending` : "View worksheets & submit PDFs", badge: pendingPdfCount, highlight: pendingPdfCount > 0, attrs: `data-nav="STUDY"` })}
+        ${sHubRow({ icon: svgIcon("calendar", 18), title: "Class Timetable", sub: "Weekly Mon–Sun schedule (read-only)", attrs: `data-nav="TIMETABLE"` })}
+        ${sHubRow({ icon: svgIcon("calendarCheck", 18), title: "Attendance History", sub: `Current attendance: ${attPct}%`, attrs: `data-nav="ATTENDANCE"` })}
       </div>
       ${sHubHeader("Assessments & Progress", "Online tests, checked papers & graphs")}
       <div class="hub-list">
-        ${sHubRow({ icon: "💻", title: "Online Home Tests", sub: openOnlineTestCount > 0 ? `${openOnlineTestCount} test(s) open to take` : "Remote timed tests from home", badge: openOnlineTestCount, highlight: openOnlineTestCount > 0, attrs: `data-nav="ONLINE_TESTS"` })}
-        ${sHubRow({ icon: "📝", title: "Checked Papers & Practice", sub: pendingPracticeCount > 0 ? `${pendingPracticeCount} practice set(s) pending` : "Marks, wrong Qs & practice PDFs", badge: pendingPracticeCount, highlight: pendingPracticeCount > 0, attrs: `data-nav="CHECKED_PAPERS"` })}
-        ${sHubRow({ icon: "⏱️", title: "Lecture Quizzes", sub: openQuizCount > 0 ? `${openQuizCount} timed quiz(zes) open` : "Timed exit checks", badge: openQuizCount, highlight: openQuizCount > 0, attrs: `data-act="open-lecture-quizzes"` })}
-        ${sHubRow({ icon: "📈", title: "Test Results", sub: results.length ? `Avg score ${avgScore}% across ${results.length} test(s)` : "View marks & feedback", attrs: `data-nav="STUDY" data-sub="RESULTS"` })}
-        ${sHubRow({ icon: "📊", title: "Performance Graphs", sub: "Score trend, subject bars & HW misses", attrs: `data-nav="PERFORMANCE"` })}
+        ${sHubRow({ icon: svgIcon("laptop", 18), title: "Online Home Tests", sub: openOnlineTestCount > 0 ? `${openOnlineTestCount} test(s) open to take` : "Remote timed tests from home", badge: openOnlineTestCount, highlight: openOnlineTestCount > 0, attrs: `data-nav="ONLINE_TESTS"` })}
+        ${sHubRow({ icon: svgIcon("fileCheck", 18), title: "Checked Papers & Practice", sub: pendingPracticeCount > 0 ? `${pendingPracticeCount} practice set(s) pending` : "Marks, wrong Qs & practice PDFs", badge: pendingPracticeCount, highlight: pendingPracticeCount > 0, attrs: `data-nav="CHECKED_PAPERS"` })}
+        ${sHubRow({ icon: svgIcon("timer", 18), title: "Lecture Quizzes", sub: openQuizCount > 0 ? `${openQuizCount} timed quiz(zes) open` : "Timed exit checks", badge: openQuizCount, highlight: openQuizCount > 0, attrs: `data-act="open-lecture-quizzes"` })}
+        ${sHubRow({ icon: svgIcon("trendingUp", 18), title: "Test Results", sub: results.length ? `Avg score ${avgScore}% across ${results.length} test(s)` : "View marks & feedback", attrs: `data-nav="STUDY" data-sub="RESULTS"` })}
+        ${sHubRow({ icon: svgIcon("barChart", 18), title: "Performance Graphs", sub: "Score trend, subject bars & HW misses", attrs: `data-nav="PERFORMANCE"` })}
       </div>
     `;
   } else if (tab === "DOUBTS") {
@@ -191,7 +192,7 @@ export function renderStudentView(state) {
         <div class="hero-subtitle">Send your questions directly to academy faculty</div>
       </div>
       <div class="hub-list">
-        ${sHubRow({ icon: "💬", title: "Ask a Teacher", sub: unread > 0 ? `${unread} new solution(s) ready` : `${pendingDoubts} pending • ${solvedDoubts} solved`, badge: unread, highlight: unread > 0, attrs: `data-act="open-ask-teacher"` })}
+        ${sHubRow({ icon: svgIcon("message", 18), title: "Ask a Teacher", sub: unread > 0 ? `${unread} new solution(s) ready` : `${pendingDoubts} pending • ${solvedDoubts} solved`, badge: unread, highlight: unread > 0, attrs: `data-act="open-ask-teacher"` })}
       </div>
       ${renderAskAiWebNoticeCard()}
       <div class="card">
@@ -208,13 +209,13 @@ export function renderStudentView(state) {
       </div>
       ${sHubHeader("Account & Utilities", "Leave, fees, notices & preferences")}
       <div class="hub-list">
-        ${sHubRow({ icon: "📆", title: "Leave Requests", sub: `${(state.leaveRequests || []).length} request(s) • Apply advance leave`, attrs: `data-nav="LEAVE"` })}
-        ${sHubRow({ icon: "💳", title: "Fees & Online Payment", sub: pendingFee > 0 ? `Due ${formatInr(pendingFee)}` : "All tuition dues cleared", highlight: pendingFee > 0, attrs: `data-nav="FEES"` })}
-        ${sHubRow({ icon: "🔔", title: "Exam Updates & Alerts", sub: "Official circulars & reminders", attrs: `data-nav="ALERTS"` })}
-        ${sHubRow({ icon: "👤", title: "My Profile & Alert Preferences", sub: "Edit student details & notifications", attrs: `data-nav="ALERTS"` })}
-        ${sHubRow({ icon: state.dark ? "☀️" : "🌙", title: state.dark ? "Switch to Light Mode" : "Switch to Dark Mode", sub: state.dark ? "Dark Glass theme active" : "Light Glass theme active", attrs: `data-act="toggle-theme"` })}
-        ${sHubRow({ icon: "ℹ️", title: "About Academy", sub: "Branches, contact info & version", attrs: `data-act="open-about"` })}
-        ${sHubRow({ icon: "↪", title: "Sign Out", sub: "Exit this portal session", attrs: `data-act="sign-out"` })}
+        ${sHubRow({ icon: svgIcon("calendarX", 18), title: "Leave Requests", sub: `${(state.leaveRequests || []).length} request(s) • Apply advance leave`, attrs: `data-nav="LEAVE"` })}
+        ${sHubRow({ icon: svgIcon("creditCard", 18), title: "Fees & Online Payment", sub: pendingFee > 0 ? `Due ${formatInr(pendingFee)}` : "All tuition dues cleared", highlight: pendingFee > 0, attrs: `data-nav="FEES"` })}
+        ${sHubRow({ icon: svgIcon("bell", 18), title: "Exam Updates & Alerts", sub: "Official circulars & reminders", attrs: `data-nav="ALERTS"` })}
+        ${sHubRow({ icon: svgIcon("user", 18), title: "My Profile & Alert Preferences", sub: "Edit student details & notifications", attrs: `data-nav="ALERTS"` })}
+        ${sHubRow({ icon: svgIcon(state.dark ? "sun" : "moon", 18), title: state.dark ? "Switch to Light Mode" : "Switch to Dark Mode", sub: state.dark ? "Dark Glass theme active" : "Light Glass theme active", attrs: `data-act="toggle-theme"` })}
+        ${sHubRow({ icon: svgIcon("info", 18), title: "About Academy", sub: "Branches, contact info & version", attrs: `data-act="open-about"` })}
+        ${sHubRow({ icon: svgIcon("logout", 18), title: "Sign Out", sub: "Exit this portal session", attrs: `data-act="sign-out"` })}
       </div>
     `;
   } else if (tab === "ONLINE_TESTS") {
@@ -241,7 +242,7 @@ export function renderStudentView(state) {
           ${renderDonutSvg(attPct, 72)}
         </div>
       </div>
-      ${attendance.length === 0 ? `<div class="card empty-state"><div class="empty-icon">📅</div><strong>No attendance marked yet</strong><div class="subtle">Your daily class attendance will appear here.</div></div>` : `
+      ${attendance.length === 0 ? `<div class="card empty-state"><div class="empty-icon">${svgIcon("calendarCheck", 28)}</div><strong>No attendance marked yet</strong><div class="subtle">Your daily class attendance will appear here.</div></div>` : `
         <div class="table-wrap desktop-only">
           <table class="data-table">
             <thead><tr><th>Date</th><th>Subject</th><th>Status</th></tr></thead>
@@ -274,7 +275,7 @@ export function renderStudentView(state) {
         <button class="${sub === "RESULTS" ? "active" : ""}" data-act="study-sub" data-val="RESULTS">Results (${results.length})</button>
       </div>
       ${sub === "HW" ? (myHomework.length === 0 ? `
-        <div class="card empty-state"><div class="empty-icon">📚</div><strong>No homework posted yet</strong><div class="subtle">Worksheets & PDFs for your batch will appear here.</div></div>` :
+        <div class="card empty-state"><div class="empty-icon">${svgIcon("book", 28)}</div><strong>No homework posted yet</strong><div class="subtle">Worksheets & PDFs for your batch will appear here.</div></div>` :
         `<div class="col-lg">${myHomework.map((hw) => {
           const mySub = submissions.find((s) => s.homeworkId === hw.id);
           const safeExtUrl = safeHttpUrl(hw.externalLinkUrl);
@@ -292,8 +293,8 @@ export function renderStudentView(state) {
               </div>
               ${mySub?.teacherFeedback ? `<div class="notice">Feedback: ${esc(mySub.teacherFeedback)}</div>` : ""}
               <div class="row wrap">
-                ${hw.attachmentChunkCount > 0 ? `<button class="btn btn-outline btn-sm" data-act="open-hw-file" data-id="${esc(hw.id)}">📄 Open ${esc(hw.attachmentName || "Worksheet")}</button>` : ""}
-                ${safeExtUrl ? `<a class="btn btn-outline btn-sm" style="text-decoration:none" href="${esc(safeExtUrl)}" target="_blank" rel="noopener noreferrer">🔗 Resource Link</a>` : ""}
+                ${hw.attachmentChunkCount > 0 ? `<button class="btn btn-outline btn-sm" data-act="open-hw-file" data-id="${esc(hw.id)}">${svgIcon("fileText", 15)} Open ${esc(hw.attachmentName || "Worksheet")}</button>` : ""}
+                ${safeExtUrl ? `<a class="btn btn-outline btn-sm" style="text-decoration:none" href="${esc(safeExtUrl)}" target="_blank" rel="noopener noreferrer">${svgIcon("link", 15)} Resource Link</a>` : ""}
                 ${hw.submissionType !== "NOTEBOOK_ONLY" ? `<button class="btn btn-sm" data-act="open-upload-sub" data-id="${esc(hw.id)}">${mySub ? "Re-upload PDF" : "Upload PDF"}</button>` : ""}
               </div>
             </div>`;
@@ -308,7 +309,7 @@ export function renderStudentView(state) {
             score: Number(r.maxMarks) > 0 ? (Number(r.marksObtained) / Number(r.maxMarks)) * 100 : 0
           })))}
         </div>
-        ${results.length === 0 ? `<div class="card empty-state"><div class="empty-icon">📈</div><strong>No results yet</strong></div>` :
+        ${results.length === 0 ? `<div class="card empty-state"><div class="empty-icon">${svgIcon("trendingUp", 28)}</div><strong>No results yet</strong></div>` :
           results.map((r) => {
             const pct = Number(r.maxMarks) > 0 ? Math.round((Number(r.marksObtained) / Number(r.maxMarks)) * 100) : 0;
             return `
@@ -393,7 +394,7 @@ export function renderStudentView(state) {
         </div>` : ""}
 
       <div class="mono-label muted">OFFICIAL FEE RECEIPTS (${payments.length})</div>
-      ${payments.length === 0 ? `<div class="card empty-state"><div class="empty-icon">🧾</div><strong>No receipts recorded yet</strong><div class="subtle">Confirmed online and office payments appear here instantly.</div></div>` :
+      ${payments.length === 0 ? `<div class="card empty-state"><div class="empty-icon">${svgIcon("receipt", 28)}</div><strong>No receipts recorded yet</strong><div class="subtle">Confirmed online and office payments appear here instantly.</div></div>` :
         payments.map((p) => `
           <div class="card row-between wrap">
             <div class="col flex-1">
@@ -420,7 +421,7 @@ export function renderStudentView(state) {
             <strong>${esc(a.title)}</strong>
             <span class="muted" style="font-size:13px">${esc(a.message)}</span>
           </div>`).join("")}
-        ${myUpdates.length === 0 && pushAlerts.length === 0 ? `<div class="card empty-state"><div class="empty-icon">🔔</div><strong>All caught up</strong><div class="subtle">Exam updates and reminders appear here.</div></div>` :
+        ${myUpdates.length === 0 && pushAlerts.length === 0 ? `<div class="card empty-state"><div class="empty-icon">${svgIcon("bell", 28)}</div><strong>All caught up</strong><div class="subtle">Exam updates and reminders appear here.</div></div>` :
           myUpdates.map((u) => `
             <div class="card col">
               <div class="row-between"><span class="pill ${u.important ? "pill-danger" : "pill-info"}">${esc(u.category || "NOTICE")}</span><span class="subtle">${esc(formatTimestamp(u.createdAt))}</span></div>
@@ -477,7 +478,7 @@ function renderAskTeacherScreen(state) {
 
   return `
     <div class="row-between">
-      <button class="btn btn-outline btn-sm" data-act="close-ask-teacher">← Back</button>
+      <button class="btn btn-outline btn-sm" data-act="close-ask-teacher">${svgIcon("arrowLeft", 15)} Back</button>
       <span class="mono-label muted">ASK A TEACHER</span>
     </div>
 
@@ -510,7 +511,7 @@ function renderAskTeacherScreen(state) {
     </form>
 
     <div class="mono-label muted" style="margin-top:4px">YOUR DOUBT HISTORY (${doubts.length})</div>
-    ${doubts.length === 0 ? `<div class="card empty-state"><div class="empty-icon">💬</div><strong>No doubts asked yet</strong></div>` :
+    ${doubts.length === 0 ? `<div class="card empty-state"><div class="empty-icon">${svgIcon("message", 28)}</div><strong>No doubts asked yet</strong></div>` :
       doubts.map((d) => {
         const hasVidRecord = Boolean(d.solutionVideoDriveFileId);
         const vidDeleted = Boolean(d.videoDeletedAt) || (hasVidRecord && !d.solutionVideoUrl);
@@ -519,20 +520,20 @@ function renderAskTeacherScreen(state) {
         return `
           <div class="card col-lg">
             <div class="row-between wrap">
-              <span class="pill pill-info">${esc(d.subject)} → ${esc(d.teacherName)}</span>
+              <span class="pill pill-info">${esc(d.subject)} ${svgIcon("arrowRight", 12)} ${esc(d.teacherName)}</span>
               <span class="pill ${d.status === "SOLVED" ? "pill-success" : "pill-warning"}">${d.status === "SOLVED" ? "SOLVED" : d.followUpMessage ? "FOLLOW-UP" : "PENDING"}</span>
             </div>
             ${d.message ? `<p style="font-size:13.5px">${esc(d.message)}</p>` : ""}
-            ${d.attachmentChunkCount > 0 ? `<button class="btn btn-outline btn-sm" data-act="open-doubt-q" data-id="${esc(d.id)}">📎 ${esc(d.attachmentName)} (${formatFileSize(d.attachmentSizeBytes)})</button>` : ""}
+            ${d.attachmentChunkCount > 0 ? `<button class="btn btn-outline btn-sm" data-act="open-doubt-q" data-id="${esc(d.id)}">${svgIcon("paperclip", 15)} ${esc(d.attachmentName)} (${formatFileSize(d.attachmentSizeBytes)})</button>` : ""}
             ${d.solutionNote || d.solutionChunkCount > 0 || hasVidRecord ? `
               <div style="background:var(--success-bg);border:1px solid color-mix(in srgb,var(--success) 26%,transparent);border-radius:14px;padding:12px" class="col">
                 <div class="mono-label" style="color:var(--success)">SOLUTION BY ${esc(d.solvedByName || "TEACHER")}</div>
                 ${d.solutionNote ? `<p style="font-size:13px">${esc(d.solutionNote)}</p>` : ""}
                 <div class="row wrap">
-                  ${d.solutionChunkCount > 0 ? `<button class="btn btn-sm" data-act="open-doubt-sol" data-id="${esc(d.id)}">📄 Open Solution PDF</button>` : ""}
-                  ${hasActiveVid ? `<button class="btn btn-volt btn-sm" data-act="play-doubt-video" data-id="${esc(d.id)}">▶ Watch Video Solution</button>` : ""}
+                  ${d.solutionChunkCount > 0 ? `<button class="btn btn-sm" data-act="open-doubt-sol" data-id="${esc(d.id)}">${svgIcon("fileText", 15)} Open Solution PDF</button>` : ""}
+                  ${hasActiveVid ? `<button class="btn btn-volt btn-sm" data-act="play-doubt-video" data-id="${esc(d.id)}">${svgIcon("play", 15)} Watch Video Solution</button>` : ""}
                 </div>
-                ${hasActiveVid ? `<span class="subtle">⏱ ${esc(formatCountdown(d.videoDeleteAfter))}</span>` : ""}
+                ${hasActiveVid ? `<span class="subtle row" style="gap:4px">${svgIcon("timer", 14)} ${esc(formatCountdown(d.videoDeleteAfter))}</span>` : ""}
                 ${hasVidRecord && (vidDeleted || vidExpired) ? `<span class="subtle">Video explanation expired and was removed after 24 hours.</span>` : ""}
               </div>` : ""}
             ${d.followUpMessage ? `<div class="notice"><strong>Your follow-up:</strong> ${esc(d.followUpMessage)}</div>` : ""}
@@ -546,9 +547,9 @@ function renderAskTeacherScreen(state) {
 
 export function studentDockItems(unreadCount) {
   return [
-    { id: "HOME", label: "Home", icon: "🏠", badge: 0, section: "MAIN", tag: "nav_tab_home" },
-    { id: "LEARN", label: "Learn", icon: "📚", badge: 0, section: "MAIN", tag: "nav_tab_learn" },
-    { id: "DOUBTS", label: "Doubts", icon: "💬", badge: unreadCount, section: "MAIN", tag: "nav_tab_doubts" },
-    { id: "MORE", label: "More", icon: "☰", badge: 0, section: "SETTINGS", tag: "nav_tab_more" }
+    { id: "HOME", label: "Home", icon: svgIcon("home", 20), badge: 0, section: "MAIN", tag: "nav_tab_home" },
+    { id: "LEARN", label: "Learn", icon: svgIcon("book", 20), badge: 0, section: "MAIN", tag: "nav_tab_learn" },
+    { id: "DOUBTS", label: "Doubts", icon: svgIcon("message", 20), badge: unreadCount, section: "MAIN", tag: "nav_tab_doubts" },
+    { id: "MORE", label: "More", icon: svgIcon("menu", 20), badge: 0, section: "SETTINGS", tag: "nav_tab_more" }
   ];
 }

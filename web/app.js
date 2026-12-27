@@ -48,6 +48,14 @@ import {
   renderQuizEditorModal, renderQuizResultsModal,
   decodeQuizQuestions, gradeQuizQuestions, quizDeadlineMillis, formatQuizCountdown
 } from "./quiz-module.js";
+import { evaluateAtRiskStudents } from "./at-risk-module.js";
+import { svgIcon } from "./icons.js";
+import {
+  renderCreateOnlineTestModal, renderGradeOnlineTestSubmissionsModal,
+  renderPublishCheckedPaperModal, renderPracticeRuleModal,
+  renderTimetableSlotModal, renderCreatePopupModal,
+  renderInboxNoteModal, renderApplyStaffLeaveModal
+} from "./admin-features.js";
 
 const appEl = document.getElementById("app");
 const modalRoot = document.getElementById("modal-root");
@@ -152,6 +160,13 @@ const state = {
   activeOnlineTest: null,
   activeOnlineAnswers: {},
   activeOnlineRemainingSec: 0,
+  adminInbox: [],
+  inboxTypeFilter: "ALL",
+  inboxShowResolved: false,
+  cpFilter: "ALL",
+  ttBranchFilter: "ALL",
+  leaveFilter: "ALL",
+  usageLogs: [],
   modal: null,
   modalPayload: null
 };
@@ -221,7 +236,7 @@ function renderSetupScreen() {
         <div class="auth-card">
           <strong>Step 1 — Register a Web App</strong>
           <p class="auth-sub">
-            Open Firebase Console → Project <code>gen-lang-client-0151247578</code> → Project Settings → Your apps → click <code>&lt;/&gt;</code> Web.
+            Open Firebase Console &rarr; Project <code>gen-lang-client-0151247578</code> &rarr; Project Settings &rarr; Your apps &rarr; click <code>&lt;/&gt;</code> Web.
           </p>
           <strong>Step 2 — Paste keys into config</strong>
           <p class="auth-sub">
@@ -229,7 +244,7 @@ function renderSetupScreen() {
           </p>
           <strong>Step 3 — Open on iPhone & Computers</strong>
           <p class="auth-sub">
-            Host <code>/web/</code> over HTTPS (Firebase Hosting / Netlify / Vercel). On iPhone Safari → <strong>Share → Add to Home Screen</strong>. On desktop → full Admin Control Panel loads automatically!
+            Host <code>/web/</code> over HTTPS (Firebase Hosting / Netlify / Vercel). On iPhone Safari &rarr; <strong>Share &rarr; Add to Home Screen</strong>. On desktop &rarr; full Admin Control Panel loads automatically!
           </p>
         </div>
       </div>
@@ -244,8 +259,8 @@ function renderAuthScreen() {
         <div class="auth-top">
           <span class="mono-label auth-accent">AHMEDABAD • IOS & DESKTOP</span>
           <div class="row">
-            <button class="icon-btn" data-act="open-about" title="About academy">ℹ</button>
-            <button class="icon-btn" data-act="toggle-theme" title="Toggle theme">${state.dark ? "☀️" : "🌙"}</button>
+            <button class="icon-btn" data-act="open-about" title="About academy" aria-label="About academy">${svgIcon("info", 18)}</button>
+            <button class="icon-btn" data-act="toggle-theme" title="Toggle theme" aria-label="Toggle theme">${svgIcon(state.dark ? "sun" : "moon", 18)}</button>
           </div>
         </div>
         <div class="auth-brand">
@@ -288,7 +303,7 @@ function renderOnboardingScreen() {
       <div class="auth-container">
         <div class="auth-top">
           <span class="mono-label auth-accent">COMPLETE SETUP</span>
-          <button class="icon-btn" data-act="sign-out" title="Sign out">↪</button>
+          <button class="icon-btn" data-act="sign-out" title="Sign out" aria-label="Sign out">${svgIcon("logout", 18)}</button>
         </div>
         <div class="auth-brand">
           <h1 style="font-size:25px">Welcome to Anadkat Academy</h1>
@@ -380,7 +395,9 @@ function pageHeading(isTeacher, tab, isParent = false) {
     CHECKED_PAPERS: "Checked Papers & Practice",
     TIMETABLE: "Class Timetable",
     PERFORMANCE: "Performance Graphs",
-    LEAVE: "Leave Requests",
+    LEAVE: "Leave Management",
+    POPUPS: "Announcement Popups",
+    USAGE: "Usage Monitoring",
     TASKS: "Homework, Results & Notices",
     DOUBTS: "Doubts & Video Explanations",
     PAPER_STUDIO: "NCERT Paper Studio",
@@ -394,11 +411,13 @@ function parentHighlightTab(isTeacher, isMainAdmin, tab, isParent = false) {
   if (isParent) return tab;
   if (isTeacher) {
     if (isMainAdmin) {
-      if (["ATTENDANCE", "TASKS", "DOUBTS", "PAPER_STUDIO", "AI_CHECKER"].includes(tab)) return "ACADEMICS";
+      if (["ATTENDANCE", "TASKS", "DOUBTS", "PAPER_STUDIO", "AI_CHECKER", "ONLINE_TESTS", "CHECKED_PAPERS", "TIMETABLE"].includes(tab)) return "ACADEMICS";
+      if (["LEAVE", "POPUPS", "USAGE"].includes(tab)) return "MORE";
       return tab;
     }
-    if (["ATTENDANCE", "TASKS"].includes(tab)) return "CLASSES";
-    if (["DOUBTS", "PAPER_STUDIO", "AI_CHECKER"].includes(tab)) return "TESTS_AI";
+    if (["ATTENDANCE", "TASKS", "TIMETABLE"].includes(tab)) return "CLASSES";
+    if (["DOUBTS", "PAPER_STUDIO", "AI_CHECKER", "ONLINE_TESTS", "CHECKED_PAPERS"].includes(tab)) return "TESTS_AI";
+    if (["LEAVE"].includes(tab)) return "MORE";
     return tab;
   }
   if (["ATTENDANCE", "STUDY", "ONLINE_TESTS", "CHECKED_PAPERS", "TIMETABLE", "PERFORMANCE"].includes(tab)) return "LEARN";
@@ -452,10 +471,11 @@ function render() {
   const absentAlertsCount = isParent
     ? (state.pushAlerts || []).filter((a) => a.type === "ATTENDANCE_ALERT").length
     : 0;
+  const openInboxCount = state.isMainAdmin ? (state.adminInbox || []).filter((i) => !i.resolved).length : 0;
   const navItems = isParent
     ? parentDockItems(absentAlertsCount)
     : isTeacher
-      ? teacherDockItems(state.isMainAdmin, pendingDoubts, pendingOnline)
+      ? teacherDockItems(state.isMainAdmin, pendingDoubts, pendingOnline, openInboxCount)
       : studentDockItems(state.unreadSolutions);
   const teacherBackMeta = isTeacher && !state.showLectureQuizzes && !state.showAtRisk
     ? ({
@@ -467,7 +487,7 @@ function render() {
       })[activeTab]
     : null;
   const teacherBackHtml = teacherBackMeta
-    ? `<div class="hub-back-bar"><button type="button" class="hub-back-btn" data-nav="${esc(teacherBackMeta.parent)}">← ${esc(teacherBackMeta.label)}</button><span class="hub-back-title">${esc(teacherBackMeta.title)}</span></div>`
+    ? `<div class="hub-back-bar"><button type="button" class="hub-back-btn" data-nav="${esc(teacherBackMeta.parent)}">${svgIcon("arrowLeft", 15)} ${esc(teacherBackMeta.label)}</button><span class="hub-back-title">${esc(teacherBackMeta.title)}</span></div>`
     : "";
   const content = isParent
     ? renderParentView(state)
@@ -512,7 +532,7 @@ function render() {
             </div>
           </div>
           <div class="grid-2">
-            <button class="btn btn-outline btn-sm" data-act="toggle-theme">${state.dark ? "☀️ Light" : "🌙 Dark"}</button>
+            <button class="btn btn-outline btn-sm" data-act="toggle-theme">${svgIcon(state.dark ? "sun" : "moon", 15)} ${state.dark ? "Light" : "Dark"}</button>
             <button class="btn btn-outline btn-sm" data-act="sign-out">Sign Out</button>
           </div>
         </div>
@@ -527,8 +547,8 @@ function render() {
           ${isTeacher && state.isMainAdmin ? `<input class="topbar-search" id="global-stu-search" placeholder="Quick search student…" value="${esc(state.dirSearch || "")}" />` : ""}
           <div class="row">
             <span class="pill pill-accent">Live Sync</span>
-            <button class="icon-btn surface" data-act="open-notif-modal" title="Notifications">🔔</button>
-            <button class="icon-btn surface" data-act="open-about" title="About Branches">ℹ</button>
+            <button class="icon-btn surface" data-act="open-notif-modal" title="Notifications" aria-label="Notifications">${svgIcon("bell", 18)}</button>
+            <button class="icon-btn surface" data-act="open-about" title="About Branches" aria-label="About Branches">${svgIcon("info", 18)}</button>
           </div>
         </header>
 
@@ -584,6 +604,17 @@ function renderModal() {
   else if (m === "ABSENT_ALERTS_SUMMARY") html = renderAbsentAlertsSummaryModal(p);
   else if (m === "UPLOAD_PRACTICE_PDF" && p) html = renderUploadPracticePdfModal(p);
   else if (m === "MESSAGING_GATEWAY") html = renderMessagingGatewayModal();
+  else if (m === "CREATE_ONLINE_TEST") html = renderCreateOnlineTestModal();
+  else if (m === "GRADE_OT_SUBS" && p?.testId) {
+    const t = state.onlineTests.find((x) => x.id === p.testId);
+    html = renderGradeOnlineTestSubmissionsModal(t, state.onlineTestSubmissions);
+  }
+  else if (m === "PUBLISH_CHECKED_PAPER") html = renderPublishCheckedPaperModal(state);
+  else if (m === "PRACTICE_RULE") html = renderPracticeRuleModal(state.practiceRule);
+  else if (m === "TIMETABLE_SLOT") html = renderTimetableSlotModal(p?.slot || null);
+  else if (m === "CREATE_POPUP") html = renderCreatePopupModal();
+  else if (m === "INBOX_NOTE") html = renderInboxNoteModal();
+  else if (m === "STAFF_LEAVE") html = renderApplyStaffLeaveModal();
   modalRoot.innerHTML = html;
 }
 
@@ -746,6 +777,32 @@ function startDataListeners(user) {
       state.quizAttempts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       render();
     });
+    safeSub(collection(db, "onlineTests"), (snap) => {
+      state.onlineTests = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
+      render();
+    });
+    safeSub(collection(db, "onlineTestSubmissions"), (snap) => {
+      state.onlineTestSubmissions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    });
+    safeSub(collection(db, "checkedPapers"), (snap) => {
+      state.checkedPapers = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
+      render();
+    });
+    safeSub(collection(db, "timetableSlots"), (snap) => {
+      state.timetableSlots = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    });
+    safeSub(collection(db, "academyPopups"), (snap) => {
+      state.academyPopups = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    });
+    safeSub(doc(db, "academyConfig", "practiceRule"), (snap) => {
+      state.practiceRule = snap.exists() ? snap.data() : null;
+      render();
+    });
     if (state.isMainAdmin) {
       safeSub(doc(db, "academyConfig", "razorpayAdmin"), (snap) => {
         state.razorpayAdminSecret = snap.exists() ? (snap.data().adminSecret || "") : "";
@@ -770,9 +827,29 @@ function startDataListeners(user) {
         state.teacherRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         render();
       });
+      safeSub(collection(db, "adminInbox"), (snap) => {
+        state.adminInbox = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
+        render();
+      });
+      safeSub(collection(db, "leaveRequests"), (snap) => {
+        state.leaveRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
+        render();
+      });
+      safeSub(collection(db, "usageLogs"), (snap) => {
+        state.usageLogs = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
+        render();
+      });
     } else {
       safeSub(query(collection(db, "testRequests"), where("requesterUid", "==", user.uid)), (snap) => {
         state.testRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        render();
+      });
+      safeSub(query(collection(db, "leaveRequests"), where("applicantUid", "==", user.uid)), (snap) => {
+        state.leaveRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
         render();
       });
     }
@@ -1352,7 +1429,7 @@ document.addEventListener("click", async (e) => {
         state.activeOnlineRemainingSec -= 1;
         const badge = document.getElementById("online-test-timer");
         if (badge) {
-          badge.textContent = `⏱ ${formatRemainingSeconds(state.activeOnlineRemainingSec)}`;
+          badge.innerHTML = `${svgIcon("timer", 14)} ${formatRemainingSeconds(state.activeOnlineRemainingSec)}`;
           badge.className = `timer-badge${state.activeOnlineRemainingSec < 120 ? " danger" : ""}`;
         }
         if (state.activeOnlineRemainingSec <= 0) {
@@ -1858,6 +1935,153 @@ document.addEventListener("click", async (e) => {
         await deleteDoc(doc(db, "questionBank", id));
         state.paperCartIds = state.paperCartIds.filter((x) => x !== id);
         toast("Question deleted.");
+      }
+      return;
+    }
+
+    // ---- Android-parity Admin & Teacher feature actions ----
+    if (act === "inbox-type") { state.inboxTypeFilter = val || "ALL"; render(); return; }
+    if (act === "inbox-toggle-resolved") { state.inboxShowResolved = !state.inboxShowResolved; render(); return; }
+    if (act === "open-inbox-note") { state.modal = "INBOX_NOTE"; renderModal(); return; }
+    if (act === "inbox-toggle-item") {
+      const resolved = el.dataset.resolved === "1";
+      await updateDoc(doc(db, "adminInbox", id), {
+        resolved: !resolved,
+        resolvedByName: !resolved ? (state.profile.displayName || "Admin") : "",
+        updatedAt: serverTimestamp()
+      });
+      toast(!resolved ? "Alert marked resolved." : "Alert reopened.");
+      return;
+    }
+    if (act === "inbox-delete-item" && state.isMainAdmin) {
+      if (confirm("Delete this inbox alert?")) {
+        await deleteDoc(doc(db, "adminInbox", id));
+        toast("Alert deleted.");
+      }
+      return;
+    }
+    if (act === "sync-at-risk-inbox" && state.isMainAdmin) {
+      const flagged = evaluateAtRiskStudents(state).filter((x) => x.isAtRisk);
+      const openExisting = new Set(
+        (state.adminInbox || [])
+          .filter((i) => !i.resolved && i.type === "AT_RISK_STUDENT")
+          .map((i) => String(i.title || "").toLowerCase())
+      );
+      let added = 0;
+      for (const item of flagged) {
+        const title = `At-Risk Student: ${item.student.fullName}`.slice(0, 120);
+        if (openExisting.has(title.toLowerCase())) continue;
+        await addDoc(collection(db, "adminInbox"), {
+          type: "AT_RISK_STUDENT",
+          severity: item.severity === "HIGH" ? "CRITICAL" : "WARNING",
+          title,
+          message: `${item.reasons.join(" • ")} (${batchDisplayLabel(item.student.board, item.student.grade, item.student.stream, item.student.branch)})`.slice(0, 1000),
+          resolved: false,
+          createdByUid: state.user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+        added++;
+      }
+      toast(added ? `Synced ${added} new at-risk alert(s) to Inbox.` : "Inbox is already synced with current at-risk students.");
+      return;
+    }
+
+    if (act === "open-create-online-test") { state.modal = "CREATE_ONLINE_TEST"; renderModal(); return; }
+    if (act === "open-ot-subs") { state.modal = "GRADE_OT_SUBS"; state.modalPayload = { testId: id }; renderModal(); return; }
+    if (act === "toggle-ot-status") {
+      const t = state.onlineTests.find((x) => x.id === id);
+      if (t) {
+        const next = t.status === "ACTIVE" ? "CLOSED" : "ACTIVE";
+        await updateDoc(doc(db, "onlineTests", id), { status: next, updatedAt: serverTimestamp() });
+        toast(next === "CLOSED" ? "Online test closed." : "Online test reopened.");
+      }
+      return;
+    }
+    if (act === "delete-ot") {
+      if (confirm("Delete this online test?")) {
+        await deleteDoc(doc(db, "onlineTests", id));
+        toast("Online test deleted.");
+      }
+      return;
+    }
+
+    if (act === "open-publish-paper") { state.modal = "PUBLISH_CHECKED_PAPER"; renderModal(); return; }
+    if (act === "open-practice-rule") { state.modal = "PRACTICE_RULE"; renderModal(); return; }
+    if (act === "cp-filter") { state.cpFilter = val || "ALL"; render(); return; }
+    if (act === "open-practice-pdf") {
+      const p = state.checkedPapers.find((x) => x.id === id);
+      if (p) await loadChunksAndOpen(`checkedPapers/${p.id}/practiceChunks`, p.practicePdfName || "practice.pdf", "application/pdf");
+      return;
+    }
+    if (act === "set-practice-status") {
+      await updateDoc(doc(db, "checkedPapers", id), {
+        practiceStatus: val || "COMPLETED",
+        updatedAt: serverTimestamp()
+      });
+      toast(`Practice status set to ${val || "COMPLETED"}.`);
+      return;
+    }
+    if (act === "flag-paper-overdue") {
+      const p = state.checkedPapers.find((x) => x.id === id);
+      await updateDoc(doc(db, "checkedPapers", id), { practiceStatus: "OVERDUE", updatedAt: serverTimestamp() });
+      if (p) {
+        await addDoc(collection(db, "adminInbox"), {
+          type: "MISSED_PRACTICE_DEADLINE",
+          severity: "WARNING",
+          title: `Missed Practice: ${p.studentName || "Student"}`.slice(0, 120),
+          message: `Practice deadline missed for ${p.testTitle || "Checked Paper"} (${p.subject || ""}).`.slice(0, 1000),
+          resolved: false,
+          createdByUid: state.user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
+      toast("Flagged overdue & alerted Admin Inbox.");
+      return;
+    }
+
+    if (act === "open-tt-slot") { state.modal = "TIMETABLE_SLOT"; state.modalPayload = { slot: null }; renderModal(); return; }
+    if (act === "edit-tt-slot") {
+      const slot = state.timetableSlots.find((s) => s.id === id) || null;
+      state.modal = "TIMETABLE_SLOT"; state.modalPayload = { slot }; renderModal(); return;
+    }
+    if (act === "delete-tt-slot" && state.isMainAdmin) {
+      if (confirm("Delete this timetable slot?")) {
+        await deleteDoc(doc(db, "timetableSlots", id));
+        toast("Timetable slot deleted.");
+      }
+      return;
+    }
+    if (act === "tt-branch") { state.ttBranchFilter = val || "ALL"; render(); return; }
+
+    if (act === "open-staff-leave") { state.modal = "STAFF_LEAVE"; renderModal(); return; }
+    if (act === "leave-filter") { state.leaveFilter = val || "ALL"; render(); return; }
+    if (act === "review-leave" && state.isMainAdmin) {
+      const status = val === "APPROVED" ? "APPROVED" : "REJECTED";
+      const note = prompt(`Optional note for ${status.toLowerCase()} leave:`, "") || "";
+      await updateDoc(doc(db, "leaveRequests", id), {
+        status,
+        reviewerNote: note.slice(0, 300),
+        reviewedByUid: state.user.uid,
+        reviewedByName: (state.profile.displayName || "Admin").slice(0, 100),
+        updatedAt: serverTimestamp()
+      });
+      toast(`Leave request ${status.toLowerCase()}.`);
+      return;
+    }
+
+    if (act === "open-create-popup" && state.isMainAdmin) { state.modal = "CREATE_POPUP"; renderModal(); return; }
+    if (act === "toggle-popup-active" && state.isMainAdmin) {
+      const next = el.dataset.active !== "1";
+      await updateDoc(doc(db, "academyPopups", id), { active: next, updatedAt: serverTimestamp() });
+      toast(next ? "Popup activated." : "Popup paused.");
+      return;
+    }
+    if (act === "delete-popup" && state.isMainAdmin) {
+      if (confirm("Delete this popup permanently?")) {
+        await deleteDoc(doc(db, "academyPopups", id));
+        toast("Popup deleted.");
       }
       return;
     }
@@ -2551,6 +2775,208 @@ document.addEventListener("submit", async (e) => {
       toast(`Linked ${parentDoc.displayName || parentDoc.email} to ${stu.fullName}!`);
       renderModal(); return;
     }
+
+    // ---- Android-parity Admin & Teacher form submits ----
+    if (form.id === "form-inbox-note") {
+      await addDoc(collection(db, "adminInbox"), {
+        type: "SYSTEM",
+        severity: g("severity") || "INFO",
+        title: g("title").slice(0, 120),
+        message: g("message").slice(0, 1000),
+        resolved: false,
+        createdByUid: state.user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      state.modal = null; renderModal(); toast("Posted to Admin Inbox!"); return;
+    }
+
+    if (form.id === "form-create-online-test") {
+      const dueRaw = g("dueAt");
+      const dueMs = dueRaw ? new Date(dueRaw).getTime() : 0;
+      if (!dueMs || dueMs <= Date.now()) { toast("Pick a future due date and time.", true); return; }
+      const rawLines = g("questionsLines").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const questions = rawLines.map((line, i) => {
+        const parts = line.split("|").map((p) => p.trim());
+        const prompt = parts[0] || `Question ${i + 1}`;
+        const marks = Math.max(0.5, Number(parts[1]) || 1);
+        const opts = parts[2] ? parts[2].split(";").map((o) => o.trim()).filter(Boolean) : [];
+        const correctIndex = parts[3] !== undefined && parts[3] !== "" ? Number(parts[3]) : 0;
+        return {
+          id: `q${i + 1}`,
+          text: prompt,
+          marks,
+          type: opts.length >= 2 ? "MCQ" : "SHORT",
+          options: opts.length >= 2 ? opts : [],
+          correctIndex: opts.length >= 2 ? Math.max(0, Math.min(opts.length - 1, correctIndex)) : 0
+        };
+      });
+      if (!questions.length) { toast("Add at least one question line.", true); return; }
+      const totalMarks = questions.reduce((s, q) => s + q.marks, 0);
+      const gradeVal = Number(g("grade")) || 10;
+      const st = g("stream") || "ALL";
+      const streamField = gradeVal >= 11 ? st : "FOUNDATION";
+      await addDoc(collection(db, "onlineTests"), {
+        authorUid: state.user.uid,
+        authorName: (state.profile.displayName || "Faculty").slice(0, 100),
+        title: g("title").slice(0, 120),
+        subject: g("subject").slice(0, 60),
+        board: g("board") || "CBSE",
+        grade: gradeVal,
+        stream: streamField,
+        targetStreams: streamField === "ALL" ? ["ALL"] : [streamField],
+        branch: g("branch") || "ALL",
+        durationMinutes: Math.min(240, Math.max(5, Number(g("durationMinutes")) || 30)),
+        dueAt: Timestamp.fromMillis(dueMs),
+        instructions: g("instructions").slice(0, 1000),
+        questionsJson: JSON.stringify(questions),
+        totalMarks,
+        status: "ACTIVE",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      state.modal = null; renderModal(); toast("Online home test published!"); return;
+    }
+
+    if (form.classList.contains("form-grade-ot-sub")) {
+      const subId = form.dataset.id;
+      const sub = state.onlineTestSubmissions.find((s) => s.id === subId);
+      const totalScore = Math.max(0, Number(g("totalScore")) || 0);
+      const maxM = Math.max(1, Number(sub?.maxMarks) || 1);
+      await updateDoc(doc(db, "onlineTestSubmissions", subId), {
+        status: "GRADED",
+        totalScore,
+        percentage: Math.round((totalScore / maxM) * 100),
+        teacherFeedback: g("teacherFeedback").slice(0, 500),
+        updatedAt: serverTimestamp()
+      });
+      toast("Submission grade saved!"); return;
+    }
+
+    if (form.id === "form-publish-checked-paper") {
+      const stu = state.students.find((s) => s.id === g("studentId"));
+      if (!stu) { toast("Select a student.", true); return; }
+      const marks = Math.max(0, Number(g("marksObtained")) || 0);
+      const maxM = Math.max(1, Number(g("maxMarks")) || 50);
+      const wrongLines = g("wrongQuestionsText").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const practiceLines = g("practiceQuestionsText").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const questions = wrongLines.map((q) => ({ question: q, isCorrect: false, marksAwarded: 0, maxMarks: 1 }));
+      const rule = state.practiceRule;
+      let deadlineTs = Timestamp.fromMillis(Date.now() + 48 * 3600000);
+      if (rule?.mode === "FIXED_DATE" && rule.fixedDeadlineAt) deadlineTs = rule.fixedDeadlineAt;
+      else if (rule?.deadlineHours) deadlineTs = Timestamp.fromMillis(Date.now() + Math.max(1, Number(rule.deadlineHours)) * 3600000);
+
+      await addDoc(collection(db, "checkedPapers"), {
+        publishedByUid: state.user.uid,
+        testTitle: g("testTitle").slice(0, 120),
+        subject: g("subject").slice(0, 60),
+        board: stu.board || "CBSE",
+        grade: Number(stu.grade) || 10,
+        stream: stu.stream || "FOUNDATION",
+        branch: stu.branch || "GGC",
+        studentId: stu.id,
+        studentOwnerUid: stu.ownerUid,
+        studentName: stu.fullName || "Student",
+        marksObtained: marks,
+        maxMarks: maxM,
+        teacherFeedback: g("teacherFeedback").slice(0, 1000),
+        questionsJson: JSON.stringify(questions),
+        practiceQuestionsJson: JSON.stringify(practiceLines),
+        practiceDeadlineAt: practiceLines.length ? deadlineTs : null,
+        practiceStatus: practiceLines.length ? "PENDING" : "NONE",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      state.modal = null; renderModal(); toast("Checked paper published!"); return;
+    }
+
+    if (form.id === "form-practice-rule") {
+      const mode = g("mode") === "FIXED_DATE" ? "FIXED_DATE" : "RELATIVE_HOURS";
+      const deadlineHours = Math.min(720, Math.max(1, Number(g("deadlineHours")) || 48));
+      const fixedRaw = g("fixedDeadlineAt");
+      const payload = {
+        mode,
+        deadlineHours,
+        note: g("note").slice(0, 240),
+        updatedByUid: state.user.uid,
+        updatedByName: (state.profile.displayName || "Admin").slice(0, 100),
+        updatedAt: serverTimestamp()
+      };
+      if (mode === "FIXED_DATE" && fixedRaw) {
+        payload.fixedDeadlineAt = Timestamp.fromMillis(new Date(fixedRaw).getTime());
+      }
+      await setDoc(doc(db, "academyConfig", "practiceRule"), payload);
+      state.modal = null; renderModal(); toast("Uniform practice deadline rule saved!"); return;
+    }
+
+    if (form.id === "form-save-tt-slot") {
+      const slotId = g("slotId");
+      const gradeVal = Number(g("grade")) || 10;
+      const st = g("stream") || "ALL";
+      const streamField = gradeVal >= 11 ? st : "FOUNDATION";
+      const data = {
+        day: g("day") || "MON",
+        subject: g("subject").slice(0, 60),
+        board: g("board") || "CBSE",
+        grade: gradeVal,
+        stream: streamField,
+        targetStreams: streamField === "ALL" ? ["ALL"] : [streamField],
+        branch: g("branch") || "GGC",
+        startTime: g("startTime").slice(0, 20),
+        endTime: g("endTime").slice(0, 20),
+        teacherName: g("teacherName").slice(0, 100),
+        room: g("room").slice(0, 40),
+        updatedAt: serverTimestamp()
+      };
+      if (slotId) await updateDoc(doc(db, "timetableSlots", slotId), data);
+      else await addDoc(collection(db, "timetableSlots"), { ...data, createdAt: serverTimestamp() });
+      state.modal = null; renderModal(); toast(slotId ? "Timetable slot updated!" : "Timetable slot added!"); return;
+    }
+
+    if (form.id === "form-staff-leave") {
+      const startDate = g("startDate"), endDate = g("endDate"), reason = g("reason");
+      if (!startDate || !endDate || endDate < startDate) { toast("Choose valid start and end dates.", true); return; }
+      const cat = g("category") === "APPROVED" ? "APPROVED" : "CASUAL";
+      await addDoc(collection(db, "leaveRequests"), {
+        applicantUid: state.user.uid,
+        applicantName: (state.profile.displayName || "Faculty").slice(0, 100),
+        applicantRole: state.isMainAdmin ? "ADMIN" : "TEACHER",
+        category: cat,
+        branch: state.profile.branch || "GGC",
+        startDate,
+        endDate,
+        reason: reason.slice(0, 1000),
+        status: "PENDING",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      await addDoc(collection(db, "adminInbox"), {
+        type: "LEAVE_REQUEST",
+        severity: "INFO",
+        title: `Staff Leave: ${state.profile.displayName || "Faculty"}`.slice(0, 120),
+        message: `${state.profile.displayName || "Faculty"} requested ${cat} leave (${startDate} to ${endDate}): ${reason}`.slice(0, 1000),
+        resolved: false,
+        createdByUid: state.user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      state.modal = null; renderModal(); toast("Leave request submitted!"); return;
+    }
+
+    if (form.id === "form-create-popup") {
+      await addDoc(collection(db, "academyPopups"), {
+        kind: g("kind") || "ANNOUNCEMENT",
+        audience: g("audience") || "ALL",
+        frequency: g("frequency") || "ONCE_PER_USER",
+        title: g("title").slice(0, 120),
+        message: g("message").slice(0, 1500),
+        active: true,
+        createdByUid: state.user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      state.modal = null; renderModal(); toast("Popup published!"); return;
+    }
   } catch (err) {
     toast(err.message || "Could not save changes.", true);
     const btn = document.getElementById("solve-submit-btn");
@@ -2667,7 +3093,7 @@ setInterval(() => {
   const rem = Math.floor((effectiveEnd - Date.now()) / 1000);
   const timerEl = document.getElementById("quiz-live-timer");
   if (timerEl) {
-    timerEl.textContent = `⏱ ${formatQuizCountdown(rem)}`;
+    timerEl.innerHTML = `${svgIcon("timer", 14)} ${formatQuizCountdown(rem)}`;
     timerEl.className = `badge ${rem <= 60 ? "badge-danger" : "badge-warning"}`;
   }
   if (rem <= 0) {
