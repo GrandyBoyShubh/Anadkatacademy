@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -51,6 +50,7 @@ import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -70,6 +70,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,10 +80,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -98,6 +101,8 @@ import com.example.ui.components.StatusPill
 import com.example.ui.theme.AcademyTheme
 import com.example.util.AiAttachment
 import com.example.util.MediaFileHelper
+import com.example.viewmodel.AI_CHECKER_DISCLAIMER
+import com.example.viewmodel.AI_CHECKER_HEADER
 import com.example.viewmodel.AiTestCheckerViewModel
 import com.example.viewmodel.CheckedPaperReport
 import com.example.viewmodel.CheckingStrictness
@@ -107,10 +112,13 @@ import com.example.viewmodel.PracticeAiState
 import com.example.viewmodel.PracticeLoopViewModel
 import com.example.viewmodel.TestCheckUiState
 import com.example.viewmodel.formatMarks
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+
+private val BOARD_OPTIONS = listOf("CBSE", "ICSE/ISC", "GSEB", "IB")
 
 @Composable
 fun AiTestCheckerScreen(
@@ -131,10 +139,12 @@ fun AiTestCheckerScreen(
     practiceVm: PracticeLoopViewModel? = null,
     deadlineRule: PracticeDeadlineRule = PracticeDeadlineRule(),
     authorName: String = profile.displayName,
+    studentSelfCheckMode: Boolean = false,
     checkerViewModel: AiTestCheckerViewModel = viewModel()
 ) {
     BackHandler { onBack() }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val uiState by checkerViewModel.uiState.collectAsStateWithLifecycle()
     val answerSheets by checkerViewModel.answerSheets.collectAsStateWithLifecycle()
@@ -147,14 +157,25 @@ fun AiTestCheckerScreen(
     val defaultSubject = remember(profile.subjects) {
         profile.subjects.split(",", "/").firstOrNull()?.trim().orEmpty().ifBlank { "Mathematics" }
     }
-    var testTitle by remember { mutableStateOf("Class Test") }
+    val defaultBoard = remember(profile.board) {
+        val raw = profile.board.trim().uppercase()
+        when {
+            raw.contains("ICSE") || raw.contains("ISC") -> "ICSE/ISC"
+            raw.contains("GSEB") || raw.contains("GUJARAT") -> "GSEB"
+            raw.contains("IB") -> "IB"
+            else -> "CBSE"
+        }
+    }
+    var testTitle by remember { mutableStateOf(if (studentSelfCheckMode) "Practice Self-Check" else "Class Test") }
     var subject by remember { mutableStateOf(defaultSubject) }
     var maxMarksText by remember { mutableStateOf("25") }
+    var selectedBoard by remember { mutableStateOf(defaultBoard) }
     var strictness by remember { mutableStateOf(CheckingStrictness.STANDARD) }
     var answerKeyNotes by remember { mutableStateOf("") }
     var selectedStudent by remember { mutableStateOf<StudentRecord?>(null) }
     var showStudentPicker by remember { mutableStateOf(false) }
     var savedBannerText by remember { mutableStateOf<String?>(null) }
+    var generatingPdf by remember { mutableStateOf(false) }
 
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
     var cameraTargetIsReference by remember { mutableStateOf(false) }
@@ -226,6 +247,15 @@ fun AiTestCheckerScreen(
 
     val todayIso = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) }
     val readyReport = (uiState as? TestCheckUiState.Ready)?.report
+    val effectiveBoardLabel = remember(selectedStudent, selectedBoard, profile.gradeInt, studentSelfCheckMode) {
+        if (!studentSelfCheckMode && selectedStudent != null) {
+            "${selectedStudent!!.boardEnum.shortLabel} Class ${selectedStudent!!.gradeInt}"
+        } else if (studentSelfCheckMode && profile.gradeInt > 0) {
+            "$selectedBoard Class ${profile.gradeInt}"
+        } else {
+            selectedBoard
+        }
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -244,9 +274,17 @@ fun AiTestCheckerScreen(
             ) {
                 item {
                     AcademyHeroBanner(
-                        eyebrow = "AI Evaluation Studio • Gemini Vision",
-                        title = "AI Test Paper Checker",
-                        subtitle = "Scan handwritten sheets, get step-wise marks & save straight to student results.",
+                        eyebrow = if (studentSelfCheckMode) {
+                            "Practice Self-Check • Does NOT change marks"
+                        } else {
+                            "AI Evaluation Studio • Gemini Vision"
+                        },
+                        title = AI_CHECKER_HEADER,
+                        subtitle = if (studentSelfCheckMode) {
+                            "Upload question paper first, then your answer sheet(s) to get red-ink feedback, model answers & 3 practice Qs with answers."
+                        } else {
+                            "1st PDF: Question Paper • Rest: Answer Sheet(s) • Red-ink annotated report & 3 practice Qs per mistake."
+                        },
                         trailing = {
                             IconButton(
                                 onClick = onBack,
@@ -262,6 +300,34 @@ fun AiTestCheckerScreen(
                     )
                 }
 
+                if (studentSelfCheckMode) {
+                    item {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = AcademyTheme.semantic.info.copy(alpha = 0.14f),
+                            modifier = Modifier.fillMaxWidth().testTag("student_self_check_notice")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Shield,
+                                    contentDescription = null,
+                                    tint = AcademyTheme.semantic.info,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "Practice Self-Check • Does NOT change official marks. $AI_CHECKER_DISCLAIMER",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (readyReport == null) {
                     item {
                         AcademyCard(modifier = Modifier.fillMaxWidth()) {
@@ -269,7 +335,7 @@ fun AiTestCheckerScreen(
                                 modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text("Test Details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("Paper & Board Details", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     OutlinedTextField(
                                         value = testTitle,
@@ -296,6 +362,25 @@ fun AiTestCheckerScreen(
                                 )
 
                                 Text(
+                                    "Student Board (Marking Scheme)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    BOARD_OPTIONS.forEach { b ->
+                                        FilterChip(
+                                            selected = selectedBoard == b,
+                                            onClick = { selectedBoard = b },
+                                            label = { Text(b) },
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        )
+                                    }
+                                }
+
+                                Text(
                                     "Checking Strictness",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.SemiBold
@@ -314,45 +399,108 @@ fun AiTestCheckerScreen(
                                     }
                                 }
 
-                                OutlinedButton(
-                                    onClick = { showStudentPicker = true },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("pick_student_for_ai_check_btn")
-                                ) {
-                                    Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = selectedStudent?.let {
-                                            "${it.fullName} • Class ${it.gradeInt} ${it.boardEnum.shortLabel}"
-                                        } ?: "Link Student (Optional — for saving marks)",
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
+                                if (!studentSelfCheckMode) {
+                                    OutlinedButton(
+                                        onClick = { showStudentPicker = true },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("pick_student_for_ai_check_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.Person, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = selectedStudent?.let {
+                                                "${it.fullName} • Class ${it.gradeInt} ${it.boardEnum.shortLabel}"
+                                            } ?: "Link Student (Optional — for saving marks)",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
 
+                    // Step 1: Question Paper (FIRST PDF / Photo)
                     item {
                         AcademyCard(modifier = Modifier.fillMaxWidth()) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text("Student Answer Sheet *", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                        Text(
-                                            "Add 1–6 clear photos or a PDF (${answerSheets.size}/6 attached)",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                Text("1. Question Paper (First PDF / Photo)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Upload the Question Paper first so AI maps every section, question number, and sub-part accurately (${referenceFiles.size}/3 attached).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    OutlinedButton(
+                                        onClick = { requestCamera(true) },
+                                        enabled = !attaching && referenceFiles.size < 3,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("QP Scan", maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            refPhotoPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        },
+                                        enabled = !attaching && referenceFiles.size < 3,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("QP Photo", maxLines = 1)
+                                    }
+                                    OutlinedButton(
+                                        onClick = { refPdfPicker.launch(arrayOf("application/pdf")) },
+                                        enabled = !attaching && referenceFiles.size < 3,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("QP PDF", maxLines = 1)
                                     }
                                 }
+                                if (referenceFiles.isNotEmpty()) {
+                                    AttachmentChipStrip(
+                                        files = referenceFiles,
+                                        onRemove = { checkerViewModel.removeReferenceFile(it) }
+                                    )
+                                }
+                                OutlinedTextField(
+                                    value = answerKeyNotes,
+                                    onValueChange = { answerKeyNotes = it },
+                                    label = { Text("Marking scheme / answer key hints (optional)") },
+                                    placeholder = { Text("e.g. Section A Q1: 14.5 cm (2 marks), Q2(a): B (1 mark)…") },
+                                    minLines = 2,
+                                    maxLines = 4,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+
+                    // Step 2: Answer Sheet(s) (Rest)
+                    item {
+                        AcademyCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text("2. Answer Sheet(s) — Rest of Files *", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Add 1–6 clear photos or PDF of the handwritten/typed answer sheet (${answerSheets.size}/6 attached).",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
 
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                     OutlinedButton(
@@ -401,89 +549,16 @@ fun AiTestCheckerScreen(
                         }
                     }
 
-                    item {
-                        AcademyCard(modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Text("Question Paper / Answer Key (Optional)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(
-                                    "Attach the question paper or type key answers so AI checks strictly against your marking scheme.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    OutlinedButton(
-                                        onClick = { requestCamera(true) },
-                                        enabled = !attaching && referenceFiles.size < 3,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Key Scan", maxLines = 1)
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            refPhotoPicker.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                            )
-                                        },
-                                        enabled = !attaching && referenceFiles.size < 3,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Key Photo", maxLines = 1)
-                                    }
-                                    OutlinedButton(
-                                        onClick = { refPdfPicker.launch(arrayOf("application/pdf")) },
-                                        enabled = !attaching && referenceFiles.size < 3,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Key PDF", maxLines = 1)
-                                    }
-                                }
-                                if (referenceFiles.isNotEmpty()) {
-                                    AttachmentChipStrip(
-                                        files = referenceFiles,
-                                        onRemove = { checkerViewModel.removeReferenceFile(it) }
-                                    )
-                                }
-                                OutlinedTextField(
-                                    value = answerKeyNotes,
-                                    onValueChange = { answerKeyNotes = it },
-                                    label = { Text("Paste answer key or marking hints (optional)") },
-                                    placeholder = { Text("e.g. Q1: 14.5 cm (2 marks), Q2: B (1 mark)…") },
-                                    minLines = 2,
-                                    maxLines = 4,
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
-                        }
-                    }
-
                     if (attaching) {
-                        item {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        }
+                        item { LinearProgressIndicator(modifier = Modifier.fillMaxWidth()) }
                     }
 
                     attachmentError?.let { err ->
-                        item {
-                            ErrorNoticeCard(message = err)
-                        }
+                        item { ErrorNoticeCard(message = err) }
                     }
 
                     if (uiState is TestCheckUiState.Error) {
-                        item {
-                            ErrorNoticeCard(message = (uiState as TestCheckUiState.Error).message)
-                        }
+                        item { ErrorNoticeCard(message = (uiState as TestCheckUiState.Error).message) }
                     }
 
                     item {
@@ -498,7 +573,9 @@ fun AiTestCheckerScreen(
                                     expectedMaxMarks = maxMarksText.toDoubleOrNull(),
                                     strictness = strictness,
                                     answerKeyNotes = answerKeyNotes,
-                                    selectedStudent = selectedStudent
+                                    selectedStudent = if (studentSelfCheckMode) null else selectedStudent,
+                                    boardLabel = effectiveBoardLabel,
+                                    studentSelfCheckMode = studentSelfCheckMode
                                 )
                             },
                             enabled = !isChecking && !attaching && answerSheets.isNotEmpty(),
@@ -520,7 +597,11 @@ fun AiTestCheckerScreen(
                             } else {
                                 Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
-                                Text("Check Paper with AI", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (studentSelfCheckMode) "Self-Check Paper with AI" else "Check Paper with AI",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
@@ -531,9 +612,13 @@ fun AiTestCheckerScreen(
                             report = readyReport,
                             testTitle = testTitle,
                             subject = subject,
-                            linkedStudent = selectedStudent,
+                            boardLabel = effectiveBoardLabel,
+                            linkedStudent = if (studentSelfCheckMode) null else selectedStudent,
+                            studentDisplayName = if (studentSelfCheckMode) profile.displayName else selectedStudent?.fullName.orEmpty(),
                             savedMessage = savedBannerText,
                             busySaving = busySaving,
+                            generatingPdf = generatingPdf,
+                            studentSelfCheckMode = studentSelfCheckMode,
                             practiceBusy = practiceAiState is PracticeAiState.Loading,
                             practiceStatusText = when (val ps = practiceAiState) {
                                 is PracticeAiState.Loading -> ps.label
@@ -561,7 +646,7 @@ fun AiTestCheckerScreen(
                                     }
                                 }
                             },
-                            onPublishPracticeLoop = if (practiceVm != null) {
+                            onPublishPracticeLoop = if (!studentSelfCheckMode && practiceVm != null) {
                                 {
                                     val st = selectedStudent
                                     if (st == null) {
@@ -569,13 +654,13 @@ fun AiTestCheckerScreen(
                                     } else {
                                         val converted = readyReport.questions.map { q ->
                                             CheckedPaperQuestion(
-                                                qNo = q.qNo,
+                                                qNo = q.displayLabel,
                                                 questionSnippet = q.questionSnippet,
                                                 studentAnswerSummary = q.studentAnswerSummary,
                                                 status = q.status.name,
                                                 marksAwarded = q.marksAwarded,
                                                 maxMarks = q.maxMarks,
-                                                feedback = q.feedback
+                                                feedback = q.deductionReason.ifBlank { q.feedback }
                                             )
                                         }
                                         practiceVm.publishPaperWithAiPractice(
@@ -595,19 +680,52 @@ fun AiTestCheckerScreen(
                                     }
                                 }
                             } else null,
+                            onDownloadAnnotatedPdf = {
+                                scope.launch {
+                                    generatingPdf = true
+                                    val res = checkerViewModel.generateRedInkAnnotatedPdf(
+                                        context = context,
+                                        report = readyReport,
+                                        testTitle = testTitle,
+                                        subject = subject,
+                                        studentName = if (studentSelfCheckMode) profile.displayName else selectedStudent?.fullName.orEmpty(),
+                                        boardLabel = effectiveBoardLabel,
+                                        isSelfCheck = studentSelfCheckMode
+                                    )
+                                    generatingPdf = false
+                                    res.onSuccess { uri ->
+                                        runCatching {
+                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "application/pdf"
+                                                putExtra(Intent.EXTRA_STREAM, uri)
+                                                putExtra(Intent.EXTRA_SUBJECT, "$AI_CHECKER_HEADER — $testTitle")
+                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                            }
+                                            context.startActivity(
+                                                Intent.createChooser(shareIntent, "Open / Share Red-Ink Annotated Sheet")
+                                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            )
+                                        }.onFailure {
+                                            Toast.makeText(context, "Could not share PDF.", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }.onFailure {
+                                        Toast.makeText(context, it.localizedMessage ?: "Failed to build PDF.", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            },
                             onShare = {
                                 val summary = checkerViewModel.buildShareSummary(
                                     report = readyReport,
                                     testTitle = testTitle,
                                     subject = subject,
-                                    studentName = selectedStudent?.fullName.orEmpty()
+                                    studentName = if (studentSelfCheckMode) profile.displayName else selectedStudent?.fullName.orEmpty()
                                 )
                                 runCatching {
                                     context.startActivity(
                                         Intent.createChooser(
                                             Intent(Intent.ACTION_SEND).apply {
                                                 type = "text/plain"
-                                                putExtra(Intent.EXTRA_SUBJECT, "$testTitle — ${subject} Checked Paper")
+                                                putExtra(Intent.EXTRA_SUBJECT, "$AI_CHECKER_HEADER — $testTitle")
                                                 putExtra(Intent.EXTRA_TEXT, summary)
                                             },
                                             "Share Checked Paper"
@@ -650,7 +768,11 @@ fun AiTestCheckerScreen(
 
                     item {
                         Text(
-                            "Question-by-Question Review (tap − / + to adjust marks)",
+                            text = if (studentSelfCheckMode) {
+                                "Question-Wise Red-Ink Report & 3 Practice Qs (Read-Only Marks)"
+                            } else {
+                                "Question-Wise Red-Ink Report (tap − / + to adjust marks)"
+                            },
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(top = 4.dp, start = 2.dp)
@@ -660,6 +782,7 @@ fun AiTestCheckerScreen(
                     itemsIndexed(readyReport.questions) { idx, qItem ->
                         GradedQuestionCard(
                             item = qItem,
+                            canAdjustMarks = !studentSelfCheckMode,
                             onDecrease = { checkerViewModel.adjustQuestionMarks(idx, -0.5) },
                             onIncrease = { checkerViewModel.adjustQuestionMarks(idx, 0.5) }
                         )
@@ -669,13 +792,21 @@ fun AiTestCheckerScreen(
         }
     }
 
-    if (showStudentPicker) {
+    if (showStudentPicker && !studentSelfCheckMode) {
         StudentPickerForAiCheckerDialog(
             students = students,
             detectedName = readyReport?.detectedStudentName.orEmpty(),
             onDismiss = { showStudentPicker = false },
             onSelect = { st ->
                 selectedStudent = st
+                selectedBoard = st.boardEnum.shortLabel.let { raw ->
+                    when {
+                        raw.contains("ICSE", true) -> "ICSE/ISC"
+                        raw.contains("GSEB", true) -> "GSEB"
+                        raw.contains("IB", true) -> "IB"
+                        else -> "CBSE"
+                    }
+                }
                 showStudentPicker = false
             }
         )
@@ -740,14 +871,19 @@ private fun CheckedScoreSummaryCard(
     report: CheckedPaperReport,
     testTitle: String,
     subject: String,
+    boardLabel: String,
     linkedStudent: StudentRecord?,
+    studentDisplayName: String,
     savedMessage: String?,
     busySaving: Boolean,
+    generatingPdf: Boolean,
+    studentSelfCheckMode: Boolean,
     practiceBusy: Boolean = false,
     practiceStatusText: String? = null,
     onPickStudent: () -> Unit,
     onSaveMarks: () -> Unit,
     onPublishPracticeLoop: (() -> Unit)? = null,
+    onDownloadAnnotatedPdf: () -> Unit,
     onShare: () -> Unit,
     onCheckNext: () -> Unit
 ) {
@@ -757,9 +893,34 @@ private fun CheckedScoreSummaryCard(
         pct >= 45 -> AcademyTheme.semantic.warning
         else -> AcademyTheme.semantic.danger
     }
+    val redInk = Color(0xFFC62828)
 
     AcademyCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Required top header & small disclaimer
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = AI_CHECKER_HEADER,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = redInk
+                )
+                Text(
+                    text = AI_CHECKER_DISCLAIMER,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp, lineHeight = 14.sp),
+                    fontStyle = FontStyle.Italic,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (studentSelfCheckMode) {
+                    StatusPill(
+                        text = "Practice Self-Check • Does NOT change official marks",
+                        color = AcademyTheme.semantic.info,
+                        containerColor = AcademyTheme.semantic.info.copy(alpha = 0.14f)
+                    )
+                }
+            }
+            HorizontalDivider()
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -767,12 +928,12 @@ private fun CheckedScoreSummaryCard(
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "${testTitle.ifBlank { "Class Test" }} • $subject",
+                        text = "${testTitle.ifBlank { "Class Test" }} • $subject • ${report.boardUsed.ifBlank { boardLabel }}",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = linkedStudent?.fullName ?: report.detectedStudentName.ifBlank { "Unlinked Student" },
+                        text = studentDisplayName.ifBlank { linkedStudent?.fullName ?: report.detectedStudentName.ifBlank { "Student" } },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -784,7 +945,7 @@ private fun CheckedScoreSummaryCard(
                 }
                 Surface(
                     shape = CircleShape,
-                    color = scoreColor.copy(alpha = 0.14f),
+                    color = redInk.copy(alpha = 0.10f),
                     modifier = Modifier.size(76.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -793,12 +954,12 @@ private fun CheckedScoreSummaryCard(
                                 text = formatMarks(report.totalObtained),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = scoreColor
+                                color = redInk
                             )
                             Text(
                                 text = "/ ${formatMarks(report.totalMax)}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = redInk
                             )
                         }
                     }
@@ -829,25 +990,46 @@ private fun CheckedScoreSummaryCard(
             }
 
             Button(
-                onClick = onSaveMarks,
-                enabled = !busySaving,
+                onClick = onDownloadAnnotatedPdf,
+                enabled = !generatingPdf,
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("save_checked_marks_btn")
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("download_red_ink_pdf_btn")
             ) {
-                if (busySaving) {
+                if (generatingPdf) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
                 } else {
-                    Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (linkedStudent != null) "Save to ${linkedStudent.fullName}'s Results" else "Select Student & Save Marks",
+                    text = if (generatingPdf) "Generating Red-Ink Sheet…" else "Red-Ink Annotated Sheet PDF",
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
-            if (onPublishPracticeLoop != null) {
+            if (!studentSelfCheckMode) {
+                OutlinedButton(
+                    onClick = onSaveMarks,
+                    enabled = !busySaving,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("save_checked_marks_btn")
+                ) {
+                    if (busySaving) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (linkedStudent != null) "Save to ${linkedStudent.fullName}'s Results" else "Select Student & Save Marks",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (!studentSelfCheckMode && onPublishPracticeLoop != null) {
                 val wrongCount = remember(report.questions) {
                     report.questions.count { it.status != GradedQuestionStatus.CORRECT }
                 }
@@ -898,7 +1080,7 @@ private fun CheckedScoreSummaryCard(
                     Text("Next Paper")
                 }
             }
-            if (linkedStudent != null) {
+            if (!studentSelfCheckMode && linkedStudent != null) {
                 TextButton(
                     onClick = onPickStudent,
                     modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = 48.dp)
@@ -913,6 +1095,7 @@ private fun CheckedScoreSummaryCard(
 @Composable
 private fun GradedQuestionCard(
     item: GradedQuestionItem,
+    canAdjustMarks: Boolean,
     onDecrease: () -> Unit,
     onIncrease: () -> Unit
 ) {
@@ -922,16 +1105,27 @@ private fun GradedQuestionCard(
         GradedQuestionStatus.WRONG -> AcademyTheme.semantic.danger
         GradedQuestionStatus.BLANK -> MaterialTheme.colorScheme.onSurfaceVariant
     }
+    val redInk = Color(0xFFC62828)
 
     AcademyCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(item.qNo, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = item.displayLabel,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     StatusPill(
                         text = item.status.label,
                         color = badgeColor,
@@ -939,16 +1133,21 @@ private fun GradedQuestionCard(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onDecrease) {
-                        Icon(Icons.Rounded.Remove, contentDescription = "Subtract 0.5 mark")
+                    if (canAdjustMarks) {
+                        IconButton(onClick = onDecrease) {
+                            Icon(Icons.Rounded.Remove, contentDescription = "Subtract 0.5 mark")
+                        }
                     }
                     Text(
                         text = "${formatMarks(item.marksAwarded)} / ${formatMarks(item.maxMarks)}",
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = if (item.status == GradedQuestionStatus.CORRECT) badgeColor else redInk
                     )
-                    IconButton(onClick = onIncrease) {
-                        Icon(Icons.Rounded.Add, contentDescription = "Add 0.5 mark")
+                    if (canAdjustMarks) {
+                        IconButton(onClick = onIncrease) {
+                            Icon(Icons.Rounded.Add, contentDescription = "Add 0.5 mark")
+                        }
                     }
                 }
             }
@@ -967,7 +1166,33 @@ private fun GradedQuestionCard(
                     fontWeight = FontWeight.Medium
                 )
             }
-            if (item.feedback.isNotBlank()) {
+
+            // Red-ink deduction & mistakes block
+            if (item.marksCut > 0.0 || item.deductionReason.isNotBlank() || item.redInkMistakes.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = redInk.copy(alpha = 0.09f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (item.marksCut > 0.0 || item.deductionReason.isNotBlank()) {
+                            Text(
+                                text = "Marks Cut: −${formatMarks(item.marksCut)}  •  ${item.deductionReason.ifBlank { item.feedback }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = redInk
+                            )
+                        }
+                        item.redInkMistakes.forEach { mistake ->
+                            Text(
+                                text = "✗ $mistake",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = redInk
+                            )
+                        }
+                    }
+                }
+            } else if (item.feedback.isNotBlank()) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
@@ -978,6 +1203,64 @@ private fun GradedQuestionCard(
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(8.dp)
                     )
+                }
+            }
+
+            // Model Answer block
+            if (item.modelAnswer.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = AcademyTheme.semantic.success.copy(alpha = 0.10f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Model Answer (How to Write)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = AcademyTheme.semantic.success
+                        )
+                        Text(
+                            text = item.modelAnswer,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            // 3 Practice Questions with Final Answers
+            if (item.practiceQuestions.isNotEmpty()) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "3 Practice Questions (with Final Answers)",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        item.practiceQuestions.forEachIndexed { idx, pq ->
+                            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(
+                                    text = "${idx + 1}. ${pq.question}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                if (pq.finalAnswer.isNotBlank()) {
+                                    Text(
+                                        text = "Final Answer: ${pq.finalAnswer}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = AcademyTheme.semantic.success,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

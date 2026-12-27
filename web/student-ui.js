@@ -9,9 +9,10 @@ import {
 import { renderStudentQuizzesScreen, quizMatchesStudent, isQuizOpen } from "./quiz-module.js";
 import {
   renderTimetableScreen, renderPerformanceScreen, renderOnlineTestsScreen,
-  renderCheckedPapersScreen, renderStudentLeaveScreen, renderAskAiWebNoticeCard,
+  renderCheckedPapersScreen, renderStudentLeaveScreen,
   recordMatchesStudent
 } from "./student-features.js";
+import { renderAiCheckerView, renderAskAiView } from "./ai-module.js?v=16";
 import { svgIcon } from "./icons.js";
 
 export function renderStudentView(state) {
@@ -180,6 +181,7 @@ export function renderStudentView(state) {
       <div class="hub-list">
         ${sHubRow({ icon: svgIcon("laptop", 18), title: "Online Home Tests", sub: openOnlineTestCount > 0 ? `${openOnlineTestCount} test(s) open to take` : "Remote timed tests from home", badge: openOnlineTestCount, highlight: openOnlineTestCount > 0, attrs: `data-nav="ONLINE_TESTS"` })}
         ${sHubRow({ icon: svgIcon("fileCheck", 18), title: "Checked Papers & Practice", sub: pendingPracticeCount > 0 ? `${pendingPracticeCount} practice set(s) pending` : "Marks, wrong Qs & practice PDFs", badge: pendingPracticeCount, highlight: pendingPracticeCount > 0, attrs: `data-nav="CHECKED_PAPERS"` })}
+        ${sHubRow({ icon: svgIcon("sparkles", 18), title: "AI Paper Self-Check", sub: "Check paper • Does NOT change marks", attrs: `data-nav="AI_SELF_CHECK"` })}
         ${sHubRow({ icon: svgIcon("timer", 18), title: "Lecture Quizzes", sub: openQuizCount > 0 ? `${openQuizCount} timed quiz(zes) open` : "Timed exit checks", badge: openQuizCount, highlight: openQuizCount > 0, attrs: `data-act="open-lecture-quizzes"` })}
         ${sHubRow({ icon: svgIcon("trendingUp", 18), title: "Test Results", sub: results.length ? `Avg score ${avgScore}% across ${results.length} test(s)` : "View marks & feedback", attrs: `data-nav="STUDY" data-sub="RESULTS"` })}
         ${sHubRow({ icon: svgIcon("barChart", 18), title: "Performance Graphs", sub: "Score trend, subject bars & HW misses", attrs: `data-nav="PERFORMANCE"` })}
@@ -193,9 +195,9 @@ export function renderStudentView(state) {
         <div class="hero-subtitle">Send your questions directly to academy faculty</div>
       </div>
       <div class="hub-list">
+        ${sHubRow({ icon: svgIcon("sparkles", 18), title: "Ask AI MIT Sir", sub: "Instant step-by-step answers with photo or PDF upload", highlight: true, attrs: `data-nav="ASK_AI"` })}
         ${sHubRow({ icon: svgIcon("message", 18), title: "Ask a Teacher", sub: unread > 0 ? `${unread} new solution(s) ready` : `${pendingDoubts} pending • ${solvedDoubts} solved`, badge: unread, highlight: unread > 0, attrs: `data-act="open-ask-teacher"` })}
       </div>
-      ${renderAskAiWebNoticeCard()}
       <div class="card">
         <span class="mono-label" style="color:var(--accent)">PRIVACY PROTECTED</span>
         <div class="subtle" style="margin-top:4px">Doubts are shared only with your assigned teachers. Video explanations expire automatically after 24 hours.</div>
@@ -223,6 +225,10 @@ export function renderStudentView(state) {
     body = renderOnlineTestsScreen(state);
   } else if (tab === "CHECKED_PAPERS") {
     body = renderCheckedPapersScreen(state, false);
+  } else if (tab === "AI_SELF_CHECK") {
+    body = renderAiCheckerView(state, { isStudent: true });
+  } else if (tab === "ASK_AI") {
+    body = renderAskAiView(state);
   } else if (tab === "TIMETABLE") {
     body = renderTimetableScreen(state, profile, student, "Class Timetable");
   } else if (tab === "PERFORMANCE") {

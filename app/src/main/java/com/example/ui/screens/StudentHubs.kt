@@ -341,6 +341,7 @@ fun StudentLearnHub(
     onOpenLectureQuizzes: () -> Unit,
     onOpenCheckedPapers: () -> Unit,
     onOpenPerformance: () -> Unit,
+    onOpenAiSelfCheck: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -430,6 +431,15 @@ fun StudentLearnHub(
                 highlightAccent = pendingPracticeCount > 0,
                 testTag = "hub_student_checked_papers",
                 onClick = onOpenCheckedPapers
+            )
+        }
+        item {
+            HubRowItem(
+                icon = Icons.Rounded.AutoAwesome,
+                title = "AI Paper Self-Check",
+                subtitle = "Check paper • Does NOT change marks",
+                testTag = "student_ai_self_check_btn",
+                onClick = onOpenAiSelfCheck
             )
         }
         item {

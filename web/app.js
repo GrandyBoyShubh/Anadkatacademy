@@ -12,6 +12,7 @@ import {
   collection, query, where, orderBy, getDocs, onSnapshot, writeBatch,
   runTransaction, serverTimestamp, Timestamp, arrayUnion, arrayRemove
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-functions.js";
 
 import { FIREBASE_CONFIG, FIRESTORE_DATABASE_ID, isFirebaseConfigured } from "./firebase-config.js";
 import {
@@ -26,8 +27,8 @@ import {
   extractDriveFileId, uploadVideoToDriveBridge, loadRazorpayCheckoutScript, tsMillis,
   generateInviteCode6, installmentStatusInfo, buildPdfChunksFromImages
 } from "./data.js";
-import { renderStudentView, studentDockItems } from "./student-ui.js";
-import { renderTeacherView, teacherDockItems } from "./teacher-ui.js";
+import { renderStudentView, studentDockItems } from "./student-ui.js?v=16";
+import { renderTeacherView, teacherDockItems } from "./teacher-ui.js?v=16";
 import { renderParentView, parentDockItems } from "./parent-ui.js";
 import {
   renderActivePopupOverlay, todayDayId, safeParseJsonArray, formatRemainingSeconds
@@ -44,13 +45,20 @@ import {
   renderSolveDoubtModal, renderAddQuestionModal, renderImportQuestionsCsvModal,
   renderPrintPaperModal, renderAbsentAlertsSummaryModal,
   renderUploadPracticePdfModal, renderMessagingGatewayModal
-} from "./modals.js?v=15";
+} from "./modals.js?v=16";
 import {
   renderQuizEditorModal, renderQuizResultsModal,
   decodeQuizQuestions, gradeQuizQuestions, quizDeadlineMillis, formatQuizCountdown
-} from "./quiz-module.js?v=15";
+} from "./quiz-module.js?v=16";
 import { evaluateAtRiskStudents } from "./at-risk-module.js";
 import { svgIcon } from "./icons.js";
+import {
+  AI_CHECKER_HEADER,
+  readFilesAsAiPayload,
+  readSingleFileForAi,
+  generateRedInkAnnotatedSheets,
+  printAiCheckedReportHtml
+} from "./ai-module.js?v=16";
 import {
   renderCreateOnlineTestModal, renderGradeOnlineTestSubmissionsModal,
   renderPublishCheckedPaperModal, renderPracticeRuleModal,
@@ -170,12 +178,29 @@ const state = {
   usageLogs: [],
   feeInstallments: [],
   parentInviteCodes: [],
+  aiCheckerBusy: false,
+  aiCheckerError: "",
+  aiCheckerReport: null,
+  aiCheckerMeta: null,
+  aiAnnotatedUrls: [],
+  aiCheckerTestTitle: "",
+  aiCheckerSubject: "",
+  aiCheckerMaxMarks: "25",
+  aiCheckerStrictness: "STANDARD",
+  aiCheckerBoard: "",
+  aiCheckerStudentId: "",
+  aiCheckerNotes: "",
+  aiDoubtMessages: [],
+  aiDoubtBusy: false,
+  aiDoubtError: "",
+  aiDoubtSubject: "",
   modal: null,
   modalPayload: null
 };
 
 let auth = null;
 let db = null;
+let functions = null;
 let unsubs = [];
 let parentChildUnsubs = [];
 let onlineTestTimer = null;
@@ -422,6 +447,8 @@ function pageHeading(isTeacher, tab, isParent = false) {
     DOUBTS: "Doubts & Video Explanations",
     PAPER_STUDIO: "NCERT Paper Studio",
     AI_CHECKER: "AI Test Paper Checker",
+    AI_SELF_CHECK: "AI Paper Self-Check",
+    ASK_AI: "Ask AI MIT Sir",
     ALERTS: "Notices & Profile"
   };
   return state.showAskTeacher ? "Ask a Teacher" : (map[tab] || "Anadkat Academy");
@@ -440,7 +467,8 @@ function parentHighlightTab(isTeacher, isMainAdmin, tab, isParent = false) {
     if (["LEAVE"].includes(tab)) return "MORE";
     return tab;
   }
-  if (["ATTENDANCE", "STUDY", "ONLINE_TESTS", "CHECKED_PAPERS", "TIMETABLE", "PERFORMANCE"].includes(tab)) return "LEARN";
+  if (["ATTENDANCE", "STUDY", "ONLINE_TESTS", "CHECKED_PAPERS", "TIMETABLE", "PERFORMANCE", "AI_SELF_CHECK"].includes(tab)) return "LEARN";
+  if (["ASK_AI"].includes(tab)) return "DOUBTS";
   if (["FEES", "ALERTS", "LEAVE"].includes(tab)) return "MORE";
   return tab;
 }
@@ -2283,6 +2311,133 @@ document.addEventListener("click", async (e) => {
       }
       return;
     }
+    if (act === "ai-print-report") {
+      if (!state.aiCheckerReport) { toast("No checked report yet.", true); return; }
+      printAiCheckedReportHtml(state.aiCheckerReport, state.aiCheckerMeta || {}, state.aiAnnotatedUrls || []);
+      return;
+    }
+    if (act === "ai-reset-checker") {
+      state.aiCheckerReport = null;
+      state.aiCheckerMeta = null;
+      state.aiAnnotatedUrls = [];
+      state.aiCheckerError = "";
+      render();
+      return;
+    }
+    if (act === "ai-clear-doubt") {
+      state.aiDoubtMessages = [];
+      state.aiDoubtError = "";
+      render();
+      return;
+    }
+    if (act === "ai-adjust-mark") {
+      const isTeacher = state.profile?.role === "TEACHER" || state.isMainAdmin;
+      if (!isTeacher || state.aiCheckerMeta?.isStudent) { toast("Students cannot adjust marks.", true); return; }
+      const r = state.aiCheckerReport;
+      const idx = Number(el.dataset.idx);
+      const delta = Number(el.dataset.delta);
+      if (!r || !Array.isArray(r.questions) || !r.questions[idx]) return;
+      const q = r.questions[idx];
+      const maxM = Math.max(0.5, Number(q.maxMarks) || 0.5);
+      const newMarks = Math.max(0, Math.min(maxM, Math.round(((Number(q.marksAwarded) || 0) + delta) * 2) / 2));
+      q.marksAwarded = newMarks;
+      q.marksCut = Math.max(0, Math.round((maxM - newMarks) * 2) / 2);
+      q.status = newMarks >= maxM ? "CORRECT" : newMarks > 0 ? "PARTIAL" : q.status === "BLANK" ? "BLANK" : "WRONG";
+      const sumGot = Math.round(r.questions.reduce((acc, it) => acc + (Number(it.marksAwarded) || 0), 0) * 2) / 2;
+      const sumMax = Math.max(Number(r.totalMax) || 0, r.questions.reduce((acc, it) => acc + (Number(it.maxMarks) || 0), 0), sumGot);
+      r.totalObtained = sumGot;
+      r.totalMax = sumMax;
+      const pct = sumMax > 0 ? Math.round((sumGot / sumMax) * 100) : 0;
+      r.overallGrade = computeGradeLabel(pct);
+      render();
+      return;
+    }
+    if (act === "ai-save-result") {
+      const isTeacher = state.profile?.role === "TEACHER" || state.isMainAdmin;
+      if (!isTeacher || state.aiCheckerMeta?.isStudent) { toast("Only teachers can save official marks.", true); return; }
+      const r = state.aiCheckerReport;
+      const meta = state.aiCheckerMeta || {};
+      const stu = state.students.find((s) => s.id === meta.studentId);
+      if (!r || !stu) { state.aiCheckerError = "Select a student first using 'Link / Change Student'."; render(); return; }
+      const pct = r.totalMax > 0 ? Math.round((r.totalObtained / r.totalMax) * 100) : 0;
+      state.aiCheckerBusy = true; state.aiCheckerError = ""; render();
+      try {
+        await addDoc(collection(db, "testResults"), {
+          testTitle: String(meta.testTitle || "AI Checked Test").slice(0, 120),
+          subject: String(meta.subject || "General").slice(0, 60),
+          board: stu.board || "CBSE",
+          grade: Number(stu.grade) || 10,
+          stream: stu.stream || "FOUNDATION",
+          studentId: stu.id,
+          studentOwnerUid: stu.ownerUid,
+          studentName: stu.fullName || "Student",
+          marksObtained: Number(r.totalObtained) || 0,
+          maxMarks: Math.max(1, Number(r.totalMax) || 1),
+          percentage: pct,
+          gradeLabel: computeGradeLabel(pct),
+          examDate: todayIso(),
+          remarks: `${AI_CHECKER_HEADER} (${r.overallGrade}): ${r.overallSummary || ""}`.slice(0, 300),
+          publishedByUid: state.user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+        toast(`Saved ${r.totalObtained}/${r.totalMax} to ${stu.fullName}'s results!`);
+      } finally {
+        state.aiCheckerBusy = false; render();
+      }
+      return;
+    }
+    if (act === "ai-publish-practice") {
+      const isTeacher = state.profile?.role === "TEACHER" || state.isMainAdmin;
+      if (!isTeacher || state.aiCheckerMeta?.isStudent) { toast("Only teachers can publish checked papers.", true); return; }
+      const r = state.aiCheckerReport;
+      const meta = state.aiCheckerMeta || {};
+      const stu = state.students.find((s) => s.id === meta.studentId);
+      if (!r || !stu) { state.aiCheckerError = "Select a student first using 'Link / Change Student'."; render(); return; }
+      const wrongQs = (r.questions || []).filter((q) => q.status !== "CORRECT");
+      const practiceLines = wrongQs.flatMap((q) =>
+        (q.practiceQuestions || []).map((pq) => `${q.section ? `${q.section} ` : ""}${q.qNo}${q.subPart ? ` ${q.subPart}` : ""}: ${pq.question}${pq.finalAnswer ? ` [Ans: ${pq.finalAnswer}]` : ""}`)
+      );
+      const rule = state.practiceRule;
+      let deadlineTs = Timestamp.fromMillis(Date.now() + 48 * 3600000);
+      if (rule?.mode === "FIXED_DATE" && rule.fixedDeadlineAt) deadlineTs = rule.fixedDeadlineAt;
+      else if (rule?.deadlineHours) deadlineTs = Timestamp.fromMillis(Date.now() + Math.max(1, Number(rule.deadlineHours)) * 3600000);
+      state.aiCheckerBusy = true; state.aiCheckerError = ""; render();
+      try {
+        await addDoc(collection(db, "checkedPapers"), {
+          publishedByUid: state.user.uid,
+          testTitle: String(meta.testTitle || "AI Checked Test").slice(0, 120),
+          subject: String(meta.subject || "General").slice(0, 60),
+          board: stu.board || "CBSE",
+          grade: Number(stu.grade) || 10,
+          stream: stu.stream || "FOUNDATION",
+          branch: stu.branch || "GGC",
+          studentId: stu.id,
+          studentOwnerUid: stu.ownerUid,
+          studentName: stu.fullName || "Student",
+          marksObtained: Number(r.totalObtained) || 0,
+          maxMarks: Math.max(1, Number(r.totalMax) || 1),
+          teacherFeedback: `${AI_CHECKER_HEADER}: ${r.overallSummary || ""}`.slice(0, 1000),
+          questionsJson: JSON.stringify(wrongQs.map((q) => ({
+            qNo: `${q.section ? `${q.section} • ` : ""}${q.qNo}${q.subPart ? ` ${q.subPart}` : ""}`,
+            question: q.questionSnippet || "",
+            isCorrect: false,
+            marksAwarded: Number(q.marksAwarded) || 0,
+            maxMarks: Number(q.maxMarks) || 1,
+            feedback: q.deductionReason || q.feedback || ""
+          }))),
+          practiceQuestionsJson: JSON.stringify(practiceLines),
+          practiceDeadlineAt: practiceLines.length ? deadlineTs : null,
+          practiceStatus: practiceLines.length ? "PENDING" : "NONE",
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+        toast(`Published checked paper & ${practiceLines.length} practice Q(s) to ${stu.fullName}!`);
+      } finally {
+        state.aiCheckerBusy = false; render();
+      }
+      return;
+    }
   } catch (err) {
     toast(err.message || "Action failed.", true);
   }
@@ -2291,6 +2446,11 @@ document.addEventListener("click", async (e) => {
 // ---------- Delegated Input / Change Events ----------
 document.addEventListener("change", (e) => {
   if (e.target.id === "doubt-subject-select") { state.doubtSubject = e.target.value; render(); }
+  else if (e.target.dataset?.act === "ai-pick-student") {
+    if (state.aiCheckerMeta) state.aiCheckerMeta.studentId = e.target.value;
+    state.aiCheckerStudentId = e.target.value;
+    render();
+  }
   else if (e.target.id === "att-date") { state.attDate = e.target.value; state.attMarks = {}; render(); }
   else if (e.target.id === "att-board") { state.attBoard = e.target.value; state.attMarks = {}; render(); }
   else if (e.target.id === "att-batch") { state.attBatchId = e.target.value; state.attMarks = {}; render(); }
@@ -2673,6 +2833,140 @@ document.addEventListener("submit", async (e) => {
       if (form.id === "form-publish-result") { state.modal = null; renderModal(); }
       else form.reset();
       toast("Result published!"); return;
+    }
+
+    if (form.id === "form-ai-check-paper") {
+      if (!functions) {
+        state.aiCheckerError = "Firebase Functions is not initialized. Check firebase-config.js.";
+        render(); return;
+      }
+      const isTeacher = state.profile?.role === "TEACHER" || state.isMainAdmin;
+      const isStudentSelfCheck = !isTeacher;
+      const qInput = form.querySelector('input[name="questionFiles"]');
+      const aInput = form.querySelector('input[name="answerFiles"]');
+      const qFiles = qInput?.files ? [...qInput.files] : [];
+      const aFiles = aInput?.files ? [...aInput.files] : [];
+      if (aFiles.length === 0) {
+        state.aiCheckerError = "Please attach at least 1 answer sheet PDF or photo.";
+        render(); return;
+      }
+      const testTitle = g("testTitle") || (isStudentSelfCheck ? "Practice Self-Check" : "Class Test");
+      const subject = g("subject") || "General";
+      const board = g("board") || state.profile?.board || "CBSE";
+      const maxMarks = Number(g("maxMarks")) || 25;
+      const strictness = g("strictness") || "STANDARD";
+      const answerKeyNotes = g("answerKeyNotes");
+      const studentId = isStudentSelfCheck ? "" : g("studentId");
+
+      state.aiCheckerTestTitle = testTitle;
+      state.aiCheckerSubject = subject;
+      state.aiCheckerBoard = board;
+      state.aiCheckerMaxMarks = String(maxMarks);
+      state.aiCheckerStrictness = strictness;
+      state.aiCheckerNotes = answerKeyNotes;
+      state.aiCheckerStudentId = studentId;
+      state.aiCheckerBusy = true;
+      state.aiCheckerError = "";
+      render();
+
+      try {
+        const filesPayload = await readFilesAsAiPayload(qFiles, aFiles);
+        const fn = httpsCallable(functions, "aiCheckPaper", { timeout: 120000 });
+        const stu = studentId ? state.students.find((s) => s.id === studentId) : null;
+        const resolvedBoard = stu ? `${stu.board || board}` : board;
+        const res = await fn({
+          files: filesPayload.map((f) => ({
+            fileName: f.fileName,
+            mimeType: f.mimeType,
+            dataBase64: f.dataBase64,
+            role: f.role
+          })),
+          board: resolvedBoard,
+          grade: String(stu?.grade || state.profile?.grade || ""),
+          subject,
+          testTitle,
+          maxMarks,
+          strictness,
+          answerKeyNotes,
+          isStudentSelfCheck
+        });
+        const report = res.data;
+        const meta = {
+          testTitle,
+          subject,
+          board: resolvedBoard,
+          studentId,
+          studentName: isStudentSelfCheck ? (state.profile?.displayName || "Student") : (stu?.fullName || ""),
+          isStudent: isStudentSelfCheck
+        };
+        const answerPreviews = filesPayload.filter((f) => f.role === "ANSWER_SHEET");
+        const annotated = await generateRedInkAnnotatedSheets(report, answerPreviews, meta);
+        state.aiCheckerReport = report;
+        state.aiCheckerMeta = meta;
+        state.aiAnnotatedUrls = annotated;
+        toast("AI paper checking complete!");
+      } catch (err) {
+        const msg = err?.message || "AI checking failed.";
+        state.aiCheckerError = msg.includes("internal") || msg.includes("not-found") || msg.includes("CORS")
+          ? `${msg} (Make sure GEMINI_API_KEY secret is set and Cloud Functions are deployed: firebase functions:secrets:set GEMINI_API_KEY && firebase deploy --only functions)`
+          : msg;
+        toast("AI checking failed.", true);
+      } finally {
+        state.aiCheckerBusy = false;
+        render();
+      }
+      return;
+    }
+
+    if (form.id === "form-ai-ask-doubt") {
+      if (!functions) {
+        state.aiDoubtError = "Firebase Functions is not initialized.";
+        render(); return;
+      }
+      const subject = g("subject") || "General";
+      const questionText = g("questionText");
+      const fileInput = form.querySelector('input[name="attachment"]');
+      const file = fileInput?.files?.[0] || null;
+      if (!questionText && !file) {
+        state.aiDoubtError = "Type a question or attach a photo/PDF first.";
+        render(); return;
+      }
+      state.aiDoubtSubject = subject;
+      state.aiDoubtBusy = true;
+      state.aiDoubtError = "";
+      const userTurn = {
+        role: "user",
+        text: questionText || "Please solve the attached problem step by step.",
+        attachmentName: file ? file.name : ""
+      };
+      const historyForCall = (state.aiDoubtMessages || []).slice(-10).map((m) => ({ role: m.role, text: m.text }));
+      state.aiDoubtMessages = [...(state.aiDoubtMessages || []), userTurn];
+      render();
+      try {
+        const attachment = file ? await readSingleFileForAi(file, "ANSWER_SHEET") : null;
+        const fn = httpsCallable(functions, "aiAskDoubt", { timeout: 90000 });
+        const res = await fn({
+          subject,
+          board: state.profile?.board || "CBSE",
+          grade: String(state.profile?.grade || ""),
+          questionText,
+          history: historyForCall,
+          attachment: attachment ? { mimeType: attachment.mimeType, dataBase64: attachment.dataBase64 } : null
+        });
+        const reply = res.data?.reply || "No response received.";
+        state.aiDoubtMessages = [...state.aiDoubtMessages, { role: "model", text: reply }];
+        form.reset();
+      } catch (err) {
+        const msg = err?.message || "Failed to reach AI MIT Sir.";
+        state.aiDoubtError = msg.includes("internal") || msg.includes("not-found") || msg.includes("CORS")
+          ? `${msg} (Deploy Functions with GEMINI_API_KEY secret: firebase functions:secrets:set GEMINI_API_KEY && firebase deploy --only functions)`
+          : msg;
+        toast("AI request failed.", true);
+      } finally {
+        state.aiDoubtBusy = false;
+        render();
+      }
+      return;
     }
 
     if (form.id === "form-edit-result") {
@@ -3392,6 +3686,7 @@ if (!isFirebaseConfigured()) {
   const app = initializeApp(FIREBASE_CONFIG);
   auth = getAuth(app);
   db = getFirestore(app, FIRESTORE_DATABASE_ID);
+  functions = getFunctions(app, "asia-south1");
 
   getRedirectResult(auth).catch((err) => { state.authError = err.message || "Redirect sign-in failed."; });
 

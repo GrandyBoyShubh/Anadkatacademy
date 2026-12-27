@@ -18,6 +18,7 @@ import {
   renderAcademyPopupsAdminScreen,
   renderUsageMonitoringScreen
 } from "./admin-features.js";
+import { renderAiCheckerView } from "./ai-module.js?v=16";
 
 export function renderTeacherView(state) {
   const {
@@ -707,22 +708,9 @@ export function renderTeacherView(state) {
 
   if (tab === "AI_CHECKER") {
     return `
-      <div class="hero-card">
-        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>AI Test Paper Checker</span></div>
-        <div class="hero-title">Grade Answer Sheets Fast</div>
-        <div class="hero-subtitle">Multimodal Gemini paper checking runs natively inside the Android app via Firebase AI Logic & App Check (zero API keys exposed on the web).</div>
-      </div>
-      <div class="desktop-split">
-        <div class="card col-lg">
-          <strong style="font-family:var(--font-display);font-size:17px">Using AI Paper Checking</strong>
-          <div class="notice info">For security, automated AI answer-sheet scanning runs exclusively in the Anadkat Academy Android app using Firebase AI Logic + App Check — so no Gemini API key is ever shipped inside browser code.</div>
-          <div class="col subtle">
-            <div>1. Open the Android app &rarr; <strong>AI TEST CHECKER</strong> card.</div>
-            <div>2. Scan or pick up to 6 answer sheet photos or a PDF + optional question key.</div>
-            <div>3. Review question-by-question marks, adjust by ±0.5, and save directly to the student's Firestore <strong>Test Results</strong> — synced instantly to this web panel and iOS!</div>
-          </div>
-        </div>
-        <form class="card col-lg" id="form-publish-result-inline">
+      ${renderAiCheckerView(state, { isStudent: false })}
+      <div class="card col-lg" style="margin-top:8px">
+        <form class="col-lg" id="form-publish-result-inline">
           <strong style="font-family:var(--font-display);font-size:17px">Manual Grade Entry (Desktop)</strong>
           <select class="select" name="studentId" required>
             <option value="">Select student…</option>

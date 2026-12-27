@@ -391,6 +391,7 @@ fun StudentPortal(
     var submittingHomework by remember { mutableStateOf<HomeworkAssignment?>(null) }
     var showAbout by remember { mutableStateOf(false) }
     var showAiDoubtSolver by remember { mutableStateOf(false) }
+    var showAiSelfCheck by remember { mutableStateOf(false) }
     var showAskTeacher by remember { mutableStateOf(false) }
     var showLectureQuizzes by remember { mutableStateOf(false) }
     var showCheckedPapers by remember { mutableStateOf(false) }
@@ -521,6 +522,15 @@ fun StudentPortal(
             profile = profile,
             viewModel = aiDoubtViewModel,
             onBack = { showAiDoubtSolver = false }
+        )
+    } else if (showAiSelfCheck) {
+        AiTestCheckerScreen(
+            profile = profile,
+            students = emptyList(),
+            busySaving = false,
+            studentSelfCheckMode = true,
+            onSaveToStudent = { _, _, _, _, _, _, _, _ -> },
+            onBack = { showAiSelfCheck = false }
         )
     } else if (showCheckedPapers && featuresViewModel != null && practiceViewModel != null) {
         CheckedPapersScreen(
@@ -896,6 +906,10 @@ fun StudentPortal(
                                 onOpenPerformance = {
                                     featuresViewModel?.track(profile, "PERFORMANCE_GRAPHS", "Opened performance graphs")
                                     showPerformance = true
+                                },
+                                onOpenAiSelfCheck = {
+                                    featuresViewModel?.track(profile, "AI_SELF_CHECK", "Opened AI paper self-check")
+                                    showAiSelfCheck = true
                                 },
                                 modifier = contentMod
                             )
