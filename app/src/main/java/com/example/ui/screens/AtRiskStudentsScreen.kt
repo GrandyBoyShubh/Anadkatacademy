@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.EventBusy
+import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Search
@@ -65,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +75,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.AcademyBranch
 import com.example.data.AcademyFormat
 import com.example.data.AcademicBoard
+import com.example.data.AdminInboxSeverity
 import com.example.data.FeeStatus
 import com.example.data.QuizAttempt
 import com.example.data.StudentRecord
@@ -80,6 +83,7 @@ import com.example.data.TestResult
 import com.example.ui.components.AcademyCard
 import com.example.ui.components.KpiMetricCard
 import com.example.ui.components.StatusPill
+import com.example.ui.components.academyGlassTopAppBarColors
 import com.example.ui.theme.AcademyTheme
 import kotlin.math.roundToInt
 
@@ -242,6 +246,7 @@ fun AtRiskStudentsScreen(
     busy: Boolean,
     onOpenStudent: (StudentRecord) -> Unit,
     onSendFeeReminders: (List<StudentRecord>) -> Unit,
+    onSurfaceToInbox: ((List<Triple<StudentRecord, AdminInboxSeverity, String>>) -> Unit)? = null,
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
@@ -310,9 +315,10 @@ fun AtRiskStudentsScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
+                colors = academyGlassTopAppBarColors(),
                 title = {
                     Column {
                         Text(
@@ -333,6 +339,26 @@ fun AtRiskStudentsScreen(
                     }
                 },
                 actions = {
+                    if (onSurfaceToInbox != null) {
+                        val flagged = scopedAssessments.filter { it.isAtRisk }
+                        IconButton(
+                            onClick = {
+                                val alerts = flagged.map { a ->
+                                    val sev = if (a.level == RiskLevel.CRITICAL) AdminInboxSeverity.CRITICAL else AdminInboxSeverity.WARNING
+                                    val summary = a.reasons.joinToString(" • ").ifBlank { "Score ${a.avgScorePct ?: 0}% • Attendance ${a.attendancePct ?: 0}%" }
+                                    Triple(a.student, sev, summary)
+                                }
+                                onSurfaceToInbox(alerts)
+                            },
+                            enabled = !busy && flagged.isNotEmpty(),
+                            modifier = Modifier.testTag("at_risk_sync_inbox_btn")
+                        ) {
+                            Icon(
+                                Icons.Rounded.Inbox,
+                                contentDescription = "Send flagged at-risk students to Admin Inbox"
+                            )
+                        }
+                    }
                     IconButton(
                         onClick = { showSettings = !showSettings },
                         modifier = Modifier.testTag("at_risk_thresholds_btn")
@@ -343,11 +369,7 @@ fun AtRiskStudentsScreen(
                             tint = if (showSettings) AcademyTheme.semantic.goldAccent else MaterialTheme.colorScheme.onSurface
                         )
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                }
             )
         }
     ) { padding ->

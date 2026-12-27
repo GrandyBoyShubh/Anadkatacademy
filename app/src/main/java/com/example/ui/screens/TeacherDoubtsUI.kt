@@ -84,6 +84,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -98,12 +99,16 @@ import com.example.ui.components.AcademyCard
 import com.example.ui.components.AttachmentPreviewChip
 import com.example.ui.components.EmptyStateView
 import com.example.ui.components.StatusPill
+import com.example.ui.components.academyGlassTopAppBarColors
 import com.example.ui.theme.AcademyTheme
 import com.example.util.DriveBridgeConfig
 import com.example.util.GoogleDriveVideoHelper
 import com.example.util.MediaFileHelper
 import com.example.util.PickedVideoInfo
 import com.example.util.PreparedUploadFile
+import com.example.util.PrivacyFilter
+import com.example.util.PrivacyFilterBar
+import com.example.util.PrivacyFilterState
 import com.example.util.UploadedDriveVideo
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -207,6 +212,9 @@ fun StudentAskTeacherScreen(
     val subjectOptions = remember(facultyList, profile.streamEnum) {
         buildSubjectOptions(facultyList, profile.streamEnum)
     }
+    var privacyState by remember {
+        mutableStateOf(PrivacyFilter.defaultsForRole(isMainAdmin = false, isTeacher = false))
+    }
 
     var selectedSubject by remember(subjectOptions) {
         mutableStateOf(subjectOptions.firstOrNull()?.first ?: "Mathematics")
@@ -285,6 +293,7 @@ fun StudentAskTeacherScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
+        containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
@@ -309,17 +318,14 @@ fun StudentAskTeacherScreen(
                         )
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+                colors = academyGlassTopAppBarColors()
             )
         }
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .background(MaterialTheme.colorScheme.background),
+                .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
             LazyColumn(
@@ -586,6 +592,15 @@ fun StudentAskTeacherScreen(
                     }
                 }
 
+                // Privacy protection banner (locked ON for students)
+                item {
+                    PrivacyFilterBar(
+                        state = privacyState,
+                        canRevealPii = false,
+                        onUpdate = { privacyState = it }
+                    )
+                }
+
                 if (doubts.isEmpty()) {
                     item {
                         EmptyStateView(
@@ -598,6 +613,7 @@ fun StudentAskTeacherScreen(
                     items(doubts, key = { it.id }) { doubt ->
                         StudentDoubtHistoryCard(
                             doubt = doubt,
+                            privacyState = privacyState,
                             busy = busy,
                             onOpenAttachment = { onOpenAttachment(doubt) },
                             onOpenSolutionPdf = { onOpenSolutionPdf(doubt) },
@@ -751,6 +767,7 @@ private fun TeacherPickerRow(
 @Composable
 private fun StudentDoubtHistoryCard(
     doubt: TeacherDoubt,
+    privacyState: PrivacyFilterState,
     busy: Boolean,
     onOpenAttachment: () -> Unit,
     onOpenSolutionPdf: () -> Unit,
@@ -789,7 +806,7 @@ private fun StudentDoubtHistoryCard(
             }
 
             if (doubt.message.isNotBlank()) {
-                Text(doubt.message, style = MaterialTheme.typography.bodyMedium)
+                Text(privacyState.sanitizeMessage(doubt.message), style = MaterialTheme.typography.bodyMedium)
             }
 
             if (doubt.hasFollowUp) {
@@ -808,7 +825,7 @@ private fun StudentDoubtHistoryCard(
                             fontWeight = FontWeight.Bold,
                             color = AcademyTheme.semantic.info
                         )
-                        Text(doubt.followUpMessage, style = MaterialTheme.typography.bodySmall)
+                        Text(privacyState.sanitizeMessage(doubt.followUpMessage), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -851,7 +868,7 @@ private fun StudentDoubtHistoryCard(
                             )
                         }
                         if (doubt.solutionNote.isNotBlank()) {
-                            Text(doubt.solutionNote, style = MaterialTheme.typography.bodySmall)
+                            Text(privacyState.sanitizeMessage(doubt.solutionNote), style = MaterialTheme.typography.bodySmall)
                         }
                         if (doubt.hasSolutionPdf) {
                             Button(
@@ -1001,6 +1018,9 @@ fun TeacherDoubtsInboxTab(
     }
     var subjectFilter by remember { mutableStateOf("ALL") }
     var solvingDoubt by remember { mutableStateOf<TeacherDoubt?>(null) }
+    var privacyState by remember(isMainAdmin) {
+        mutableStateOf(PrivacyFilter.defaultsForRole(isMainAdmin = isMainAdmin, isTeacher = true))
+    }
 
     val forMePendingCount = remember(doubts, myUid) {
         doubts.count { it.isPending && (it.teacherUid == myUid || it.teacherUid == ANY_TEACHER_UID) }
@@ -1217,6 +1237,15 @@ fun TeacherDoubtsInboxTab(
             }
         }
 
+        // Privacy filter controls (defaults ON; Main Admin can toggle unmasking)
+        item {
+            PrivacyFilterBar(
+                state = privacyState,
+                canRevealPii = isMainAdmin,
+                onUpdate = { privacyState = it }
+            )
+        }
+
         if (filteredDoubts.isEmpty()) {
             item {
                 EmptyStateView(
@@ -1233,6 +1262,7 @@ fun TeacherDoubtsInboxTab(
             items(filteredDoubts, key = { it.id }) { doubt ->
                 TeacherDoubtInboxCard(
                     doubt = doubt,
+                    privacyState = privacyState,
                     isAddressedToMe = doubt.teacherUid == myUid,
                     onOpenQuestionAttachment = { onOpenQuestionAttachment(doubt) },
                     onOpenSolutionPdf = { onOpenSolutionPdf(doubt) },
@@ -1250,6 +1280,7 @@ fun TeacherDoubtsInboxTab(
 
         SolveTeacherDoubtDialog(
             doubt = current,
+            privacyState = privacyState,
             busy = busy,
             hasNextPending = nextPending != null,
             driveBridgeConfig = driveBridgeConfig,
@@ -1267,6 +1298,7 @@ fun TeacherDoubtsInboxTab(
 @Composable
 private fun TeacherDoubtInboxCard(
     doubt: TeacherDoubt,
+    privacyState: PrivacyFilterState,
     isAddressedToMe: Boolean,
     onOpenQuestionAttachment: () -> Unit,
     onOpenSolutionPdf: () -> Unit,
@@ -1321,7 +1353,7 @@ private fun TeacherDoubtInboxCard(
             }
 
             if (doubt.message.isNotBlank()) {
-                Text(doubt.message, style = MaterialTheme.typography.bodyMedium)
+                Text(privacyState.sanitizeMessage(doubt.message), style = MaterialTheme.typography.bodyMedium)
             }
 
             if (doubt.hasFollowUp) {
@@ -1341,7 +1373,7 @@ private fun TeacherDoubtInboxCard(
                             fontWeight = FontWeight.Bold,
                             color = AcademyTheme.semantic.info
                         )
-                        Text(doubt.followUpMessage, style = MaterialTheme.typography.bodySmall)
+                        Text(privacyState.sanitizeMessage(doubt.followUpMessage), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -1373,7 +1405,7 @@ private fun TeacherDoubtInboxCard(
                         )
                         if (doubt.solutionNote.isNotBlank()) {
                             Text(
-                                text = doubt.solutionNote,
+                                text = privacyState.sanitizeMessage(doubt.solutionNote),
                                 style = MaterialTheme.typography.bodySmall,
                                 maxLines = 3,
                                 overflow = TextOverflow.Ellipsis
@@ -1463,6 +1495,7 @@ private fun TeacherDoubtInboxCard(
 @Composable
 private fun SolveTeacherDoubtDialog(
     doubt: TeacherDoubt,
+    privacyState: PrivacyFilterState,
     busy: Boolean,
     hasNextPending: Boolean,
     driveBridgeConfig: DriveBridgeConfig,
@@ -1602,7 +1635,7 @@ private fun SolveTeacherDoubtDialog(
                             color = AcademyTheme.semantic.goldAccent
                         )
                         if (doubt.message.isNotBlank()) {
-                            Text(doubt.message, style = MaterialTheme.typography.bodySmall)
+                            Text(privacyState.sanitizeMessage(doubt.message), style = MaterialTheme.typography.bodySmall)
                         }
                         if (doubt.hasFollowUp) {
                             Surface(
@@ -1617,7 +1650,7 @@ private fun SolveTeacherDoubtDialog(
                                         fontWeight = FontWeight.Bold,
                                         color = AcademyTheme.semantic.info
                                     )
-                                    Text(doubt.followUpMessage, style = MaterialTheme.typography.bodySmall)
+                                    Text(privacyState.sanitizeMessage(doubt.followUpMessage), style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         }

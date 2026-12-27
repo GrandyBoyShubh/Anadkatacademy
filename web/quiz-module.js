@@ -1,4 +1,4 @@
-import { esc, BOARDS, BRANCHES, computeGradeLabel, tsMillis } from "./data.js";
+import { esc, BOARDS, BRANCHES, SENIOR_STREAMS, computeGradeLabel, tsMillis, matchesStreamTarget } from "./data.js";
 
 export function decodeQuizQuestions(json) {
   try {
@@ -35,7 +35,7 @@ export function quizMatchesStudent(q, profile, student) {
   if (!q || !profile) return false;
   const boardOk = q.board === profile.board;
   const gradeOk = Number(q.grade) === Number(profile.grade);
-  const streamOk = Number(q.grade) <= 10 || q.stream === profile.stream;
+  const streamOk = matchesStreamTarget(profile.grade, profile.stream || student?.stream, q.stream, q.targetStreams);
   const branchOk = !q.branch || q.branch === "ALL" || q.branch === profile.branch;
   const batchOk = !q.batchId || !student?.batchId || q.batchId === student.batchId;
   return boardOk && gradeOk && streamOk && branchOk && batchOk;
@@ -394,27 +394,24 @@ export function renderQuizEditorModal(state) {
           </div>
           <div class="grid-2">
             <label class="field"><span>Board</span>
-              <select name="board">${BOARDS.map((b) => `<option value="${b.code}">${esc(b.label)}</option>`).join("")}</select>
+              <select class="select" name="board">${BOARDS.map((b) => `<option value="${b.id}">${esc(b.label)}</option>`).join("")}</select>
             </label>
             <label class="field"><span>Class</span>
-              <select name="grade">${[6,7,8,9,10,11,12].map((g) => `<option value="${g}" ${g===10?"selected":""}>Class ${g}</option>`).join("")}</select>
+              <select class="select" name="grade" id="quiz-grade">${[6,7,8,9,10,11,12].map((g) => `<option value="${g}" ${g===10?"selected":""}>Class ${g}</option>`).join("")}</select>
             </label>
           </div>
-          <div class="grid-2">
-            <label class="field"><span>Branch</span>
-              <select name="branch">
-                <option value="ALL">All Branches</option>
-                ${Object.keys(BRANCHES).map((code) => `<option value="${code}">${esc(BRANCHES[code].short)}</option>`).join("")}
-              </select>
-            </label>
-            <label class="field"><span>Stream (11–12)</span>
-              <select name="stream">
-                <option value="FOUNDATION">Foundation (6–10)</option>
-                <option value="SCIENCE">Science</option>
-                <option value="COMMERCE">Commerce</option>
-                <option value="HUMANITIES">Humanities</option>
-              </select>
-            </label>
+          <label class="field"><span>Branch</span>
+            <select class="select" name="branch">
+              <option value="ALL">All Branches</option>
+              ${Object.keys(BRANCHES).map((code) => `<option value="${code}">${esc(BRANCHES[code].shortLabel)}</option>`).join("")}
+            </select>
+          </label>
+          <div class="stream-picker-box" id="quiz-stream-box" style="display:none">
+            <span class="field-label" style="margin:0">Stream (Class 11–12)</span>
+            <div class="stream-check-grid">
+              <label class="stream-check-pill"><input type="checkbox" name="targetStreams" value="ALL" checked /> All Streams</label>
+              ${SENIOR_STREAMS.map((s) => `<label class="stream-check-pill"><input type="checkbox" name="targetStreams" value="${s.id}" /> ${s.label}</label>`).join("")}
+            </div>
           </div>
           <label class="field"><span>Availability Deadline (must complete before) *</span>
             <input name="availableUntil" type="datetime-local" value="${defaultDeadline}" required />

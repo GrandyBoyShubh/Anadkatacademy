@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -49,11 +50,18 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EventAvailable
+import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LaptopChromebook
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PendingActions
@@ -145,6 +153,7 @@ import com.example.ui.components.EmptyStateView
 import com.example.ui.components.ErrorNoticeCard
 import com.example.ui.components.FeeCollectionProgressBar
 import com.example.ui.components.FloatingDockItem
+import com.example.ui.components.HubSubScreenBackBar
 import com.example.ui.components.KpiMetricCard
 import com.example.ui.components.LoadingCenter
 import com.example.ui.components.StatusPill
@@ -153,9 +162,16 @@ import com.example.ui.components.NotificationPermissionBanner
 import com.example.ui.components.NotificationSettingsDialog
 import com.example.ui.theme.AcademyTheme
 import com.example.ui.theme.ThemeModeIconButton
+import com.example.data.AdminInboxSeverity
+import com.example.data.LeaveCategory
+import com.example.data.LeaveStatus
+import com.example.data.PracticeStatus
+import com.example.data.UserRole
 import com.example.util.ExamNotificationHelper
 import com.example.util.MediaFileHelper
 import com.example.util.PdfReportHelper
+import com.example.viewmodel.AcademyFeaturesViewModel
+import com.example.viewmodel.PracticeLoopViewModel
 import com.example.viewmodel.TeacherViewModel
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -163,12 +179,14 @@ import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class TeacherTab(val label: String, val icon: ImageVector) {
-    ANALYTICS("Analytics", Icons.Rounded.Analytics),
-    ATTENDANCE("Attendance", Icons.Rounded.EventAvailable),
-    FEES("Fees & List", Icons.Rounded.Groups),
-    HUB("HW & Exams", Icons.Rounded.Assignment),
-    DOUBTS("Doubts", Icons.Rounded.QuestionAnswer)
+private enum class TeacherTab(val label: String, val icon: ImageVector, val navTag: String) {
+    HOME("Home", Icons.Rounded.Home, "nav_tab_home"),
+    ACADEMICS("Academics", Icons.Rounded.School, "nav_tab_academics"),
+    FINANCE("Finance", Icons.Rounded.Payments, "nav_tab_finance"),
+    INBOX("Inbox", Icons.Rounded.Inbox, "nav_tab_inbox"),
+    CLASSES("Classes", Icons.Rounded.Groups, "nav_tab_classes"),
+    TESTS_AI("Tests & AI", Icons.Rounded.AutoAwesome, "nav_tab_tests_ai"),
+    MORE("More", Icons.Rounded.Menu, "nav_tab_more")
 }
 
 @Composable
@@ -177,6 +195,8 @@ fun TeacherPortal(
     isMainAdmin: Boolean = false,
     isPrimaryAdmin: Boolean = false,
     viewModel: TeacherViewModel,
+    featuresViewModel: AcademyFeaturesViewModel? = null,
+    practiceViewModel: PracticeLoopViewModel? = null,
     initialTabKey: String? = null,
     onConsumeInitialTab: () -> Unit = {},
     onToggleAlerts: (Boolean) -> Unit = {},
@@ -238,30 +258,65 @@ fun TeacherPortal(
         }
     }
 
-    val visibleTabs = remember(isMainAdmin) {
-        if (isMainAdmin) {
-            TeacherTab.entries
-        } else {
-            listOf(TeacherTab.ANALYTICS, TeacherTab.ATTENDANCE, TeacherTab.HUB, TeacherTab.DOUBTS)
+    val practiceRule by (featuresViewModel?.practiceRule
+        ?: kotlinx.coroutines.flow.MutableStateFlow(com.example.data.PracticeDeadlineRule())).collectAsStateWithLifecycle()
+    val checkedPapers by (featuresViewModel?.checkedPapers
+        ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
+    val onlineTests by (featuresViewModel?.onlineTests
+        ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
+    val onlineTestSubmissions by (featuresViewModel?.onlineTestSubmissions
+        ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
+    val adminInbox by (featuresViewModel?.adminInbox
+        ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
+    val leaveRequests by (featuresViewModel?.leaveRequests
+        ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
+    val timetableSlots by (featuresViewModel?.timetableSlots
+        ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
+    val academyPopups by (featuresViewModel?.popups
+        ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
+    val usageLogs by (featuresViewModel?.usageLogs
+        ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
+    val featuresBusy by (featuresViewModel?.busy
+        ?: kotlinx.coroutines.flow.MutableStateFlow(false)).collectAsStateWithLifecycle()
+    val featuresFeedback by (featuresViewModel?.feedback
+        ?: kotlinx.coroutines.flow.MutableStateFlow<String?>(null)).collectAsStateWithLifecycle()
+
+    LaunchedEffect(featuresFeedback) {
+        if (featuresFeedback != null) {
+            snackbarHostState.showSnackbar(featuresFeedback!!)
+            featuresViewModel?.clearFeedback()
         }
     }
 
-    fun tabLabel(tab: TeacherTab): String = when {
-        isMainAdmin -> tab.label
-        tab == TeacherTab.ANALYTICS -> "Home"
-        tab == TeacherTab.HUB -> "HW & Tests"
-        else -> tab.label
+    val visibleTabs = remember(isMainAdmin) {
+        if (isMainAdmin) {
+            listOf(
+                TeacherTab.HOME,
+                TeacherTab.ACADEMICS,
+                TeacherTab.FINANCE,
+                TeacherTab.INBOX,
+                TeacherTab.MORE
+            )
+        } else {
+            listOf(
+                TeacherTab.HOME,
+                TeacherTab.CLASSES,
+                TeacherTab.TESTS_AI,
+                TeacherTab.MORE
+            )
+        }
     }
 
-    fun tabIcon(tab: TeacherTab): ImageVector = when {
-        !isMainAdmin && tab == TeacherTab.ANALYTICS -> Icons.Rounded.Home
-        else -> tab.icon
-    }
-
-    var activeTab by remember { mutableStateOf(TeacherTab.ANALYTICS) }
+    var activeTab by remember { mutableStateOf(TeacherTab.HOME) }
+    var academicsSubView by remember { mutableStateOf<String?>(null) } // null, "ATTENDANCE", "HW_TESTS", "DOUBTS"
+    var classesSubView by remember { mutableStateOf<String?>(null) }   // null, "ATTENDANCE", "HW_TESTS"
+    var testsAiSubView by remember { mutableStateOf<String?>(null) }   // null, "DOUBTS"
+    var moreSubView by remember { mutableStateOf<String?>(null) }      // null, "TEACHER_APPROVALS", "CO_ADMINS"
     LaunchedEffect(isMainAdmin) {
-        if (!isMainAdmin && activeTab == TeacherTab.FEES) {
-            activeTab = TeacherTab.ANALYTICS
+        if (!isMainAdmin && activeTab !in visibleTabs) {
+            activeTab = TeacherTab.HOME
+        } else if (isMainAdmin && activeTab !in visibleTabs) {
+            activeTab = TeacherTab.HOME
         }
     }
     var hubSubTab by remember { mutableIntStateOf(0) } // 0 = HW, 1 = Results, 2 = Updates / Test Requests
@@ -281,9 +336,19 @@ fun TeacherPortal(
     var showAiTestChecker by remember { mutableStateOf(false) }
     var showLectureQuizzes by remember { mutableStateOf(false) }
     var showAtRisk by remember { mutableStateOf(false) }
+    var showAdminInbox by remember { mutableStateOf(false) }
+    var showCheckedPapers by remember { mutableStateOf(false) }
+    var showOnlineTests by remember { mutableStateOf(false) }
+    var showLeaveManagement by remember { mutableStateOf(false) }
+    var showClassTimetable by remember { mutableStateOf(false) }
+    var showAdminPopups by remember { mutableStateOf(false) }
+    var showUsageMonitoring by remember { mutableStateOf(false) }
+    var showTeamOffice by remember { mutableStateOf(false) }
     var playingVideoDoubt by remember { mutableStateOf<com.example.data.TeacherDoubt?>(null) }
     var showDriveSetup by remember { mutableStateOf(false) }
     var showRazorpaySetup by remember { mutableStateOf(false) }
+    var showMessagingGateway by remember { mutableStateOf(false) }
+    val lastAbsentAlerts by viewModel.lastAbsentAlerts.collectAsStateWithLifecycle()
     var showNotificationSettings by remember { mutableStateOf(false) }
     var hasNotifPermission by remember {
         mutableStateOf(ExamNotificationHelper.hasNotificationPermission(context))
@@ -351,15 +416,33 @@ fun TeacherPortal(
     val lectureQuizzes = (lectureQuizzesState as? UiState.Success)?.data.orEmpty()
     val quizAttempts = (quizAttemptsState as? UiState.Success)?.data.orEmpty()
     val openQuizCount = remember(lectureQuizzes) { lectureQuizzes.count { it.isOpenForStudent } }
-    val atRiskCount = remember(students, results, quizAttempts, isMainAdmin) {
+    val atRiskAssessments = remember(students, results, quizAttempts, isMainAdmin) {
         AtRiskEvaluator.evaluateAll(
             students = students,
             results = results,
             quizAttempts = quizAttempts,
             includeFees = isMainAdmin
-        ).count { it.isAtRisk }
+        ).filter { it.isAtRisk }
     }
+    val atRiskCount = atRiskAssessments.size
+    val openInboxCount = remember(adminInbox) { adminInbox.count { !it.resolved } }
+    val pendingLeaveCount = remember(leaveRequests) { leaveRequests.count { it.statusEnum == LeaveStatus.PENDING } }
+    val pendingPracticeCount = remember(checkedPapers) { checkedPapers.count { it.practiceStatusEnum != PracticeStatus.COMPLETED } }
     val pendingDoubtsCount = remember(teacherDoubts) { teacherDoubts.count { it.isPending } }
+
+    LaunchedEffect(checkedPapers) {
+        if (checkedPapers.isNotEmpty()) {
+            featuresViewModel?.checkAndAlertOverduePractice(checkedPapers)
+        }
+    }
+
+    val buildAtRiskAlerts: () -> List<Triple<StudentRecord, AdminInboxSeverity, String>> = {
+        atRiskAssessments.map { a ->
+            val sev = if (a.level == RiskLevel.CRITICAL) AdminInboxSeverity.CRITICAL else AdminInboxSeverity.WARNING
+            val summary = a.reasons.joinToString(" • ").ifBlank { "Score ${a.avgScorePct ?: 0}% • Attendance ${a.attendancePct ?: 0}%" }
+            Triple(a.student, sev, summary)
+        }
+    }
 
     // Live OS notifications when a new student doubt or follow-up arrives
     var seenPendingDoubtKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -401,14 +484,26 @@ fun TeacherPortal(
         }
     }
 
-    LaunchedEffect(initialTabKey) {
+    LaunchedEffect(initialTabKey, isMainAdmin) {
         when (initialTabKey) {
             ExamNotificationHelper.TAB_DOUBTS -> {
-                activeTab = TeacherTab.DOUBTS
+                if (isMainAdmin) {
+                    activeTab = TeacherTab.ACADEMICS
+                    academicsSubView = "DOUBTS"
+                } else {
+                    activeTab = TeacherTab.TESTS_AI
+                    testsAiSubView = "DOUBTS"
+                }
                 onConsumeInitialTab()
             }
             ExamNotificationHelper.TAB_ATTENDANCE -> {
-                activeTab = TeacherTab.ATTENDANCE
+                if (isMainAdmin) {
+                    activeTab = TeacherTab.ACADEMICS
+                    academicsSubView = "ATTENDANCE"
+                } else {
+                    activeTab = TeacherTab.CLASSES
+                    classesSubView = "ATTENDANCE"
+                }
                 onConsumeInitialTab()
             }
         }
@@ -435,6 +530,9 @@ fun TeacherPortal(
             profile = profile,
             students = students,
             busySaving = busy,
+            practiceVm = practiceViewModel,
+            deadlineRule = practiceRule,
+            authorName = profile.displayName,
             onSaveToStudent = { student, title, subj, marks, maxMarks, examDate, remarks, onSuccess ->
                 viewModel.publishResults(
                     testTitle = title,
@@ -462,7 +560,7 @@ fun TeacherPortal(
             quizzes = lectureQuizzes,
             attempts = quizAttempts,
             busy = busy,
-            onCreateQuiz = { title, subject, instructions, board, grade, stream, branch, batchId, duration, deadlineMs, questions, sendAlert, onSuccess ->
+            onCreateQuiz = { title, subject, instructions, board, grade, stream, branch, batchId, duration, deadlineMs, questions, sendAlert, targetStreamOverride, targetStreams, onSuccess ->
                 viewModel.createLectureQuiz(
                     title = title,
                     subject = subject,
@@ -477,6 +575,8 @@ fun TeacherPortal(
                     questions = questions,
                     authorName = profile.displayName,
                     sendAlert = sendAlert,
+                    targetStreamOverride = targetStreamOverride,
+                    targetStreams = targetStreams,
                     onSuccess = onSuccess
                 )
             },
@@ -512,12 +612,12 @@ fun TeacherPortal(
             students = students,
             results = results,
             quizAttempts = quizAttempts,
-            busy = busy,
+            busy = busy || featuresBusy,
             onOpenStudent = { st ->
                 if (isMainAdmin) {
                     selectedStudent = st
                     showAtRisk = false
-                    activeTab = TeacherTab.FEES
+                    activeTab = TeacherTab.FINANCE
                 }
             },
             onSendFeeReminders = { list ->
@@ -525,49 +625,225 @@ fun TeacherPortal(
                     viewModel.sendBulkFeeReminders(list, profile.displayName)
                 }
             },
+            onSurfaceToInbox = if (featuresViewModel != null) { list ->
+                featuresViewModel.syncAtRiskToInbox(list)
+            } else null,
             onBack = { showAtRisk = false }
         )
         return
     }
 
+    if (showAdminInbox && featuresViewModel != null) {
+        AdminInboxScreen(
+            items = adminInbox,
+            resolverName = profile.displayName,
+            busy = featuresBusy,
+            onToggleResolved = { itemId, resolved ->
+                featuresViewModel.toggleInboxResolved(itemId, resolved, profile.displayName)
+            },
+            onPostNote = { title, msg, severity, studentName ->
+                featuresViewModel.postInboxNote(title, msg, severity, studentName, profile.branchEnum.name)
+            },
+            onSyncAtRiskNow = {
+                featuresViewModel.syncAtRiskToInbox(buildAtRiskAlerts())
+            },
+            onOpenAtRiskDashboard = {
+                showAdminInbox = false
+                showAtRisk = true
+            },
+            onBack = { showAdminInbox = false }
+        )
+        return
+    }
+
+    if (showCheckedPapers && featuresViewModel != null && practiceViewModel != null) {
+        CheckedPapersScreen(
+            papers = checkedPapers,
+            deadlineRule = practiceRule,
+            isTeacherView = true,
+            isMainAdmin = isMainAdmin,
+            adminName = profile.displayName,
+            featureRepo = featuresViewModel.featureRepo,
+            practiceVm = practiceViewModel,
+            onSaveDeadlineRule = { mode, hours, fixedAt, note ->
+                featuresViewModel.savePracticeDeadlineRule(mode, hours, fixedAt, note, profile.displayName)
+            },
+            onCheckOverdue = { list -> featuresViewModel.checkAndAlertOverduePractice(list) },
+            onBack = { showCheckedPapers = false }
+        )
+        return
+    }
+
+    if (showOnlineTests && featuresViewModel != null) {
+        OnlineTestsScreen(
+            profile = profile,
+            studentRecord = null,
+            tests = onlineTests,
+            submissions = onlineTestSubmissions,
+            isTeacherView = true,
+            busy = featuresBusy,
+            onCreateTest = { title, subject, instructions, board, grade, stream, branch, durationMinutes, dueAt, questions, streamOverride, targetStreams ->
+                featuresViewModel.createOnlineTest(
+                    title, subject, instructions, board, grade, stream, branch,
+                    durationMinutes, dueAt, questions, profile.displayName,
+                    targetStreamOverride = streamOverride,
+                    targetStreams = targetStreams
+                )
+            },
+            onToggleTestStatus = { testId, active ->
+                featuresViewModel.toggleOnlineTestStatus(testId, active)
+            },
+            onSubmitTest = { _, _, _ -> },
+            onGradeSubmission = { submissionId, score, maxMarks, feedback ->
+                featuresViewModel.gradeOnlineTestSubmission(submissionId, score, maxMarks, feedback)
+            },
+            onBack = { showOnlineTests = false }
+        )
+        return
+    }
+
+    if (showLeaveManagement && featuresViewModel != null) {
+        LeaveManagementScreen(
+            profile = profile,
+            requests = leaveRequests,
+            busy = featuresBusy,
+            onSubmitOwnLeave = { category, startDate, endDate, reason ->
+                featuresViewModel.submitLeaveRequest(profile, category, startDate, endDate, reason)
+            },
+            onReviewRequest = { requestId, status, note, category ->
+                featuresViewModel.reviewLeaveRequest(requestId, status, note, profile.displayName, category)
+            },
+            onBack = { showLeaveManagement = false }
+        )
+        return
+    }
+
+    if (showClassTimetable && featuresViewModel != null) {
+        ClassTimetableScreen(
+            profile = profile,
+            studentRecord = null,
+            slots = timetableSlots,
+            canEdit = isMainAdmin,
+            onUpsertSlot = { slotId, day, startTime, endTime, subject, teacherName, room, board, grade, stream, branch, notes, streamOverride, targetStreams ->
+                featuresViewModel.upsertTimetableSlot(
+                    slotId, day, startTime, endTime, subject, teacherName, room, board, grade, stream, branch, notes,
+                    targetStreamOverride = streamOverride,
+                    targetStreams = targetStreams
+                )
+            },
+            onDeleteSlot = { slotId -> featuresViewModel.deleteTimetableSlot(slotId) },
+            onBack = { showClassTimetable = false }
+        )
+        return
+    }
+
+    if (isMainAdmin && showAdminPopups && featuresViewModel != null) {
+        AdminPopupsScreen(
+            popups = academyPopups,
+            onSavePopup = { popupId, kind, title, msg, imageUrl, ctaLabel, ctaUrl, audience, frequency, active, expiresAt, targetGrade, targetStream, targetStreams ->
+                featuresViewModel.savePopup(
+                    popupId, kind, title, msg, imageUrl, ctaLabel, ctaUrl, audience, frequency, active, expiresAt, profile.displayName,
+                    targetGrade = targetGrade,
+                    targetStream = targetStream,
+                    targetStreams = targetStreams
+                )
+            },
+            onToggleActive = { popupId, active -> featuresViewModel.togglePopupActive(popupId, active) },
+            onDeletePopup = { popupId -> featuresViewModel.deletePopup(popupId) },
+            onBack = { showAdminPopups = false }
+        )
+        return
+    }
+
+    if (isMainAdmin && showUsageMonitoring) {
+        UsageMonitoringScreen(
+            logs = usageLogs,
+            onBack = { showUsageMonitoring = false }
+        )
+        return
+    }
+
+    if (isMainAdmin && showTeamOffice) {
+        TeamOfficeAttachmentsScreen(
+            onBack = { showTeamOffice = false }
+        )
+        return
+    }
+
+    if (academyPopups.isNotEmpty()) {
+        AcademyPopupHost(
+            popups = academyPopups,
+            role = UserRole.TEACHER,
+            userUid = profile.uid
+        )
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 700.dp
 
-        val dockItems = remember(visibleTabs, isMainAdmin, pendingDoubtsCount) {
+        val pendingTeacherCount = remember(teacherRequests) {
+            teacherRequests.count { it.roleStatusEnum == RoleStatus.PENDING }
+        }
+        val pendingTestRequestsCount = remember(testRequests) {
+            testRequests.count { it.statusEnum == com.example.data.TestRequestStatus.PENDING }
+        }
+        val pendingOnlinePaymentCount = remember(onlinePaymentLogs) {
+            onlinePaymentLogs.count { it.isPending }
+        }
+
+        val dockItems = remember(visibleTabs, isMainAdmin, pendingDoubtsCount, openInboxCount, pendingTeacherCount, pendingLeaveCount) {
             visibleTabs.map { tab ->
-                val shortLabel = when (tab) {
-                    TeacherTab.ANALYTICS -> "Home"
-                    TeacherTab.ATTENDANCE -> "Attend"
-                    TeacherTab.FEES -> "Fees"
-                    TeacherTab.HUB -> "Tasks"
-                    TeacherTab.DOUBTS -> "Doubts"
+                val badge = when (tab) {
+                    TeacherTab.INBOX -> openInboxCount
+                    TeacherTab.TESTS_AI -> pendingDoubtsCount
+                    TeacherTab.MORE -> if (isMainAdmin) pendingTeacherCount + pendingLeaveCount else pendingLeaveCount
+                    else -> 0
                 }
                 FloatingDockItem(
                     id = tab.name,
-                    label = shortLabel,
-                    icon = tabIcon(tab),
-                    badgeCount = if (tab == TeacherTab.DOUBTS) pendingDoubtsCount else 0,
-                    testTag = "teacher_tab_${tab.name.lowercase()}"
+                    label = tab.label,
+                    icon = tab.icon,
+                    badgeCount = badge,
+                    testTag = tab.navTag
                 )
             }
         }
 
+        val onDockSelect: (String) -> Unit = { id ->
+            val target = TeacherTab.valueOf(id)
+            if (target == activeTab) {
+                when (target) {
+                    TeacherTab.ACADEMICS -> academicsSubView = null
+                    TeacherTab.CLASSES -> classesSubView = null
+                    TeacherTab.TESTS_AI -> testsAiSubView = null
+                    TeacherTab.MORE -> moreSubView = null
+                    else -> {}
+                }
+            } else {
+                activeTab = target
+            }
+        }
+
+        val isInHwTestsSubView = (isMainAdmin && activeTab == TeacherTab.ACADEMICS && academicsSubView == "HW_TESTS") ||
+            (!isMainAdmin && activeTab == TeacherTab.CLASSES && classesSubView == "HW_TESTS")
+
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             bottomBar = {
                 if (!useRail) {
                     AcademyFloatingDock(
                         items = dockItems,
                         selectedId = activeTab.name,
-                        onSelect = { id -> activeTab = TeacherTab.valueOf(id) }
+                        onSelect = onDockSelect
                     )
                 }
             },
             floatingActionButton = {
-                when (activeTab) {
-                    TeacherTab.FEES -> if (isMainAdmin) {
+                when {
+                    activeTab == TeacherTab.FINANCE && isMainAdmin -> {
                         FloatingActionButton(
                             onClick = { showAddStudent = true },
                             shape = RoundedCornerShape(18.dp),
@@ -576,23 +852,25 @@ fun TeacherPortal(
                             modifier = Modifier.testTag("fab_add_student")
                         ) { Icon(Icons.Rounded.Add, contentDescription = "Enroll student") }
                     }
-                    TeacherTab.HUB -> FloatingActionButton(
-                        onClick = {
-                            when (hubSubTab) {
-                                0 -> showCreateHomework = true
-                                1 -> showPublishResults = true
-                                else -> if (isMainAdmin) showPostUpdate = true else showRequestTest = true
-                            }
-                        },
-                        shape = RoundedCornerShape(18.dp),
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.testTag("fab_teacher_hub")
-                    ) {
-                        Icon(
-                            if (hubSubTab == 2 && !isMainAdmin) Icons.Rounded.ScheduleSend else Icons.Rounded.Add,
-                            contentDescription = if (hubSubTab == 2 && !isMainAdmin) "Request test update" else "Create"
-                        )
+                    isInHwTestsSubView -> {
+                        FloatingActionButton(
+                            onClick = {
+                                when (hubSubTab) {
+                                    0 -> showCreateHomework = true
+                                    1 -> showPublishResults = true
+                                    else -> if (isMainAdmin) showPostUpdate = true else showRequestTest = true
+                                }
+                            },
+                            shape = RoundedCornerShape(18.dp),
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.testTag("fab_teacher_hub")
+                        ) {
+                            Icon(
+                                if (hubSubTab == 2 && !isMainAdmin) Icons.Rounded.ScheduleSend else Icons.Rounded.Add,
+                                contentDescription = if (hubSubTab == 2 && !isMainAdmin) "Request test update" else "Create"
+                            )
+                        }
                     }
                     else -> {}
                 }
@@ -603,91 +881,298 @@ fun TeacherPortal(
                     AcademyModernRail(
                         items = dockItems,
                         selectedId = activeTab.name,
-                        onSelect = { id -> activeTab = TeacherTab.valueOf(id) }
+                        onSelect = onDockSelect
                     )
                 }
 
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background),
+                        .fillMaxSize(),
                     contentAlignment = Alignment.TopCenter
                 ) {
                     val contentMod = Modifier.fillMaxSize().widthIn(max = 840.dp)
+
+                    @Composable
+                    fun EmbeddedAttendance(backLabel: String, onBackToHub: () -> Unit) {
+                        BackHandler(onBack = onBackToHub)
+                        Column(modifier = contentMod) {
+                            HubSubScreenBackBar(
+                                title = "Attendance",
+                                parentLabel = backLabel,
+                                onBack = onBackToHub
+                            )
+                            TeacherAttendanceSection(
+                                batches = batches,
+                                students = students,
+                                attendance = attendance,
+                                busy = busy,
+                                onSave = { batchId, date, subject, marks ->
+                                    viewModel.saveAttendance(batchId, date, subject, marks)
+                                },
+                                modifier = Modifier.weight(1f).fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    @Composable
+                    fun EmbeddedHwExams(backLabel: String, title: String, onBackToHub: () -> Unit) {
+                        BackHandler(onBack = onBackToHub)
+                        Column(modifier = contentMod) {
+                            HubSubScreenBackBar(
+                                title = title,
+                                parentLabel = backLabel,
+                                onBack = onBackToHub
+                            )
+                            TeacherHomeworkAndExamsTab(
+                                isMainAdmin = isMainAdmin,
+                                subTab = hubSubTab,
+                                onSubTabChange = { hubSubTab = it },
+                                homeworkList = homeworkList,
+                                submissions = submissions,
+                                results = results,
+                                students = students,
+                                updates = updates,
+                                testRequests = testRequests,
+                                busy = busy,
+                                onCreateHomework = { showCreateHomework = true },
+                                onReviewHomework = { reviewingHomework = it },
+                                onEditHomework = { homeworkPendingEdit = it },
+                                onDeleteHomework = { homeworkPendingDelete = it },
+                                onOpenHomeworkAttachment = { hw ->
+                                    scope.launch {
+                                        Toast.makeText(context, "Opening ${hw.attachmentName}...", Toast.LENGTH_SHORT).show()
+                                        viewModel.loadHomeworkChunks(hw.id)
+                                            .onSuccess { chunks ->
+                                                val bytes = MediaFileHelper.decodeChunksToBytes(chunks)
+                                                MediaFileHelper.openBytesWithSystemViewer(context, bytes, hw.attachmentName, hw.attachmentMimeType)
+                                                    .onFailure { Toast.makeText(context, "No viewer app found", Toast.LENGTH_SHORT).show() }
+                                            }
+                                            .onFailure { Toast.makeText(context, "Failed to download attachment", Toast.LENGTH_SHORT).show() }
+                                    }
+                                },
+                                onPublishResults = { showPublishResults = true },
+                                onEditResult = { resultPendingEdit = it },
+                                onPostUpdate = { if (isMainAdmin) showPostUpdate = true },
+                                onEditUpdate = { if (isMainAdmin) updatePendingEdit = it },
+                                onDeleteUpdate = { if (isMainAdmin) updatePendingDelete = it },
+                                onRequestTest = { showRequestTest = true },
+                                onResolveTestRequest = { req, approve, note ->
+                                    viewModel.resolveTestRequest(req, approve, note, profile.displayName)
+                                },
+                                onWithdrawTestRequest = { req -> viewModel.deleteTestRequest(req.id) },
+                                modifier = Modifier.weight(1f).fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    @Composable
+                    fun EmbeddedDoubtsInbox(backLabel: String, onBackToHub: () -> Unit) {
+                        BackHandler(onBack = onBackToHub)
+                        Column(modifier = contentMod) {
+                            HubSubScreenBackBar(
+                                title = "Student Doubts Inbox",
+                                parentLabel = backLabel,
+                                onBack = onBackToHub
+                            )
+                            TeacherDoubtsInboxTab(
+                                profile = profile,
+                                doubts = teacherDoubts,
+                                busy = busy,
+                                onOpenQuestionAttachment = { doubt ->
+                                    scope.launch {
+                                        Toast.makeText(context, "Opening ${doubt.attachmentName}...", Toast.LENGTH_SHORT).show()
+                                        viewModel.loadDoubtQuestionChunks(doubt.id)
+                                            .onSuccess { chunks ->
+                                                val bytes = MediaFileHelper.decodeChunksToBytes(chunks)
+                                                MediaFileHelper.openBytesWithSystemViewer(
+                                                    context,
+                                                    bytes,
+                                                    doubt.attachmentName,
+                                                    doubt.attachmentMimeType
+                                                ).onFailure {
+                                                    Toast.makeText(context, "No viewer app found", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                            .onFailure {
+                                                Toast.makeText(context, "Failed to open attachment", Toast.LENGTH_SHORT).show()
+                                            }
+                                    }
+                                },
+                                onOpenSolutionPdf = { doubt ->
+                                    scope.launch {
+                                        Toast.makeText(context, "Opening ${doubt.solutionFileName}...", Toast.LENGTH_SHORT).show()
+                                        viewModel.loadDoubtSolutionChunks(doubt.id)
+                                            .onSuccess { chunks ->
+                                                val bytes = MediaFileHelper.decodeChunksToBytes(chunks)
+                                                MediaFileHelper.openBytesWithSystemViewer(
+                                                    context,
+                                                    bytes,
+                                                    doubt.solutionFileName,
+                                                    "application/pdf"
+                                                ).onFailure {
+                                                    Toast.makeText(context, "Install a PDF viewer app", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                            .onFailure {
+                                                Toast.makeText(context, "Failed to open solution PDF", Toast.LENGTH_SHORT).show()
+                                            }
+                                    }
+                                },
+                                onOpenSolutionVideo = { doubt -> playingVideoDoubt = doubt },
+                                isMainAdmin = isMainAdmin,
+                                driveBridgeConfig = driveBridgeConfig,
+                                onOpenDriveSetup = { if (isMainAdmin) showDriveSetup = true },
+                                onCleanupExpiredVideos = { cfg, list ->
+                                    viewModel.deleteExpiredDoubtVideos(cfg, list, silent = false)
+                                },
+                                onSolveDoubt = { doubt, note, attachedPdf, solutionVideo, autoGen, onSuccess ->
+                                    viewModel.solveTeacherDoubt(
+                                        doubt = doubt,
+                                        solutionNote = note,
+                                        attachedPdf = attachedPdf,
+                                        solutionVideo = solutionVideo,
+                                        autoGeneratePdf = autoGen,
+                                        solverName = profile.displayName,
+                                        onSuccess = onSuccess
+                                    )
+                                },
+                                modifier = Modifier.weight(1f).fillMaxWidth()
+                            )
+                        }
+                    }
+
                     when (activeTab) {
-                        TeacherTab.ANALYTICS -> TeacherAnalyticsTab(
-                            profile = profile,
-                            isMainAdmin = isMainAdmin,
-                            isPrimaryAdmin = isPrimaryAdmin,
-                            adminAccounts = adminAccounts,
-                            teacherRequests = teacherRequests,
-                            testRequests = testRequests,
-                            batches = batches,
-                            students = students,
-                            results = results,
-                            submissions = submissions,
-                            pendingDoubtsCount = pendingDoubtsCount,
-                            busy = busy,
-                            errorMessage = (studentsState as? UiState.Error)?.message,
-                            loading = studentsState is UiState.Loading,
-                            onSeedBatches = { viewModel.seedDefaultBatches() },
-                            onEnrollStudent = { if (isMainAdmin) showAddStudent = true },
-                            onSendHomeworkPdf = { showCreateHomework = true },
-                            onRequestTest = { showRequestTest = true },
-                            onOpenDoubts = { activeTab = TeacherTab.DOUBTS },
-                            onResolveTestRequest = { req, approve, note ->
-                                viewModel.resolveTestRequest(req, approve, note, profile.displayName)
-                            },
-                            onWithdrawTestRequest = { req -> viewModel.deleteTestRequest(req.id) },
-                            onCreateAdmin = { createAdminPrefill = Triple("", "", "ALL") },
-                            onPromoteTeacherToAdmin = { teacher ->
-                                createAdminPrefill = Triple(
-                                    teacher.displayName.ifBlank { "" },
-                                    teacher.email,
-                                    teacher.branchEnum.name
-                                )
-                            },
-                            onToggleAdminActive = { acc, active ->
-                                viewModel.setAdminAccountActive(acc, active)
-                            },
-                            onDeleteAdmin = { acc -> viewModel.deleteAdminAccount(acc) },
-                            onOpenStudent = { if (isMainAdmin) selectedStudent = it },
-                            onUpdateTeacherStatus = { uid, name, status ->
-                                viewModel.updateTeacherStatus(uid, name, status)
-                            },
-                            onDeleteStudentAccount = { if (isMainAdmin) studentPendingDelete = it },
-                            onOpenAbout = { showAbout = true },
-                            onOpenNotifications = { showNotificationSettings = true },
-                            showNotificationBanner = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                !hasNotifPermission && profile.alertsEnabled,
-                            onRequestNotifPermission = requestNotifPermission,
-                            onOpenNotifSettings = { ExamNotificationHelper.openSystemNotificationSettings(context) },
-                            onEditProfile = { showEditProfile = true },
-                            onEditTimetables = { showEditTimetables = true },
-                            onExportReports = { showExportReports = true },
-                            onOpenPaperStudio = { showPaperStudio = true },
-                            onOpenAiTestChecker = { showAiTestChecker = true },
-                            openQuizCount = openQuizCount,
-                            onOpenLectureQuizzes = { showLectureQuizzes = true },
-                            atRiskCount = atRiskCount,
-                            onOpenAtRisk = { showAtRisk = true },
-                            onOpenHomework = { activeTab = TeacherTab.HUB; hubSubTab = 0 },
-                            onOpenRequests = { activeTab = TeacherTab.HUB; hubSubTab = 2 },
-                            onSignOut = onSignOut,
-                            modifier = contentMod
-                        )
-                        TeacherTab.ATTENDANCE -> TeacherAttendanceTab(
-                            batches = batches,
-                            students = students,
-                            attendance = attendance,
-                            busy = busy,
-                            onSave = { batchId, date, subject, marks ->
-                                viewModel.saveAttendance(batchId, date, subject, marks)
-                            },
-                            modifier = contentMod
-                        )
-                        TeacherTab.FEES -> if (isMainAdmin) {
+                        TeacherTab.HOME -> if (isMainAdmin) {
+                            AdminHomeDashboard(
+                                profile = profile,
+                                isPrimaryAdmin = isPrimaryAdmin,
+                                students = students,
+                                batchesCount = batches.size,
+                                atRiskCount = atRiskCount,
+                                openInboxCount = openInboxCount,
+                                recentInbox = adminInbox,
+                                pendingTeacherRequests = pendingTeacherCount,
+                                pendingOnlinePayments = pendingOnlinePaymentCount,
+                                pendingTestRequests = pendingTestRequestsCount,
+                                pendingDoubtsCount = pendingDoubtsCount,
+                                onMarkAttendance = {
+                                    activeTab = TeacherTab.ACADEMICS
+                                    academicsSubView = "ATTENDANCE"
+                                },
+                                onPostUpdate = { showPostUpdate = true },
+                                onCollectFee = { activeTab = TeacherTab.FINANCE },
+                                onOpenInbox = {
+                                    featuresViewModel?.track(profile, "ADMIN_INBOX", "Opened admin inbox")
+                                    activeTab = TeacherTab.INBOX
+                                },
+                                onOpenAtRisk = {
+                                    featuresViewModel?.track(profile, "AT_RISK", "Opened at-risk dashboard")
+                                    showAtRisk = true
+                                },
+                                onOpenTeacherApprovals = {
+                                    activeTab = TeacherTab.MORE
+                                    moreSubView = "TEACHER_APPROVALS"
+                                },
+                                onOpenTestRequests = {
+                                    activeTab = TeacherTab.ACADEMICS
+                                    academicsSubView = "HW_TESTS"
+                                    hubSubTab = 2
+                                },
+                                onOpenDoubts = {
+                                    activeTab = TeacherTab.ACADEMICS
+                                    academicsSubView = "DOUBTS"
+                                },
+                                onOpenNotifSettings = { showNotificationSettings = true },
+                                onOpenAbout = { showAbout = true },
+                                modifier = contentMod
+                            )
+                        } else {
+                            TeacherHomeDashboard(
+                                profile = profile,
+                                studentsCount = students.size,
+                                pendingDoubtsCount = pendingDoubtsCount,
+                                pendingSubmissionsCount = submissions.count { it.statusEnum == SubmissionStatus.SUBMITTED },
+                                pendingTestRequestsCount = pendingTestRequestsCount,
+                                timetableSlots = timetableSlots,
+                                onMarkAttendance = {
+                                    activeTab = TeacherTab.CLASSES
+                                    classesSubView = "ATTENDANCE"
+                                },
+                                onCreateHomework = { showCreateHomework = true },
+                                onStartLectureQuiz = {
+                                    featuresViewModel?.track(profile, "LECTURE_QUIZ", "Opened teacher lecture quizzes")
+                                    showLectureQuizzes = true
+                                },
+                                onOpenTimetable = {
+                                    featuresViewModel?.track(profile, "TIMETABLE", "Opened class timetable")
+                                    showClassTimetable = true
+                                },
+                                onOpenDoubts = {
+                                    activeTab = TeacherTab.TESTS_AI
+                                    testsAiSubView = "DOUBTS"
+                                },
+                                onOpenSubmissions = {
+                                    activeTab = TeacherTab.CLASSES
+                                    classesSubView = "HW_TESTS"
+                                    hubSubTab = 0
+                                },
+                                onOpenTestRequests = {
+                                    activeTab = TeacherTab.CLASSES
+                                    classesSubView = "HW_TESTS"
+                                    hubSubTab = 2
+                                },
+                                modifier = contentMod
+                            )
+                        }
+
+                        TeacherTab.ACADEMICS -> when (academicsSubView) {
+                            "ATTENDANCE" -> EmbeddedAttendance("Back to Academics") { academicsSubView = null }
+                            "HW_TESTS" -> EmbeddedHwExams("Back to Academics", "HW, Tests & Updates") { academicsSubView = null }
+                            "DOUBTS" -> EmbeddedDoubtsInbox("Back to Academics") { academicsSubView = null }
+                            else -> AdminAcademicsHub(
+                                openQuizCount = openQuizCount,
+                                openOnlineTestCount = onlineTests.count { it.active },
+                                checkedPapersCount = checkedPapers.size,
+                                pendingTestRequests = pendingTestRequestsCount,
+                                pendingDoubtsCount = pendingDoubtsCount,
+                                onOpenAttendance = { academicsSubView = "ATTENDANCE" },
+                                onOpenClassTimetable = {
+                                    featuresViewModel?.track(profile, "TIMETABLE", "Opened class timetable")
+                                    showClassTimetable = true
+                                },
+                                onOpenDirectoryBatches = { activeTab = TeacherTab.FINANCE },
+                                onOpenHomework = {
+                                    hubSubTab = 0
+                                    academicsSubView = "HW_TESTS"
+                                },
+                                onOpenTestRequests = {
+                                    hubSubTab = 2
+                                    academicsSubView = "HW_TESTS"
+                                },
+                                onOpenExamUpdates = {
+                                    hubSubTab = 2
+                                    academicsSubView = "HW_TESTS"
+                                },
+                                onOpenPaperStudio = { showPaperStudio = true },
+                                onOpenLectureQuizzes = {
+                                    featuresViewModel?.track(profile, "LECTURE_QUIZ", "Opened teacher lecture quizzes")
+                                    showLectureQuizzes = true
+                                },
+                                onOpenOnlineTests = {
+                                    featuresViewModel?.track(profile, "ONLINE_TESTS", "Opened online tests")
+                                    showOnlineTests = true
+                                },
+                                onOpenCheckedPapers = {
+                                    featuresViewModel?.track(profile, "CHECKED_PAPERS", "Opened checked papers")
+                                    showCheckedPapers = true
+                                },
+                                onOpenDoubts = { academicsSubView = "DOUBTS" },
+                                modifier = contentMod
+                            )
+                        }
+
+                        TeacherTab.FINANCE -> if (isMainAdmin) {
                             AdminStudentDirectoryTab(
                                 students = students,
                                 busy = busy,
@@ -709,109 +1194,256 @@ fun TeacherPortal(
                                 modifier = contentMod
                             )
                         }
-                        TeacherTab.HUB -> TeacherHomeworkAndExamsTab(
-                            isMainAdmin = isMainAdmin,
-                            subTab = hubSubTab,
-                            onSubTabChange = { hubSubTab = it },
-                            homeworkList = homeworkList,
-                            submissions = submissions,
-                            results = results,
-                            students = students,
-                            updates = updates,
-                            testRequests = testRequests,
-                            busy = busy,
-                            onCreateHomework = { showCreateHomework = true },
-                            onReviewHomework = { reviewingHomework = it },
-                            onEditHomework = { homeworkPendingEdit = it },
-                            onDeleteHomework = { homeworkPendingDelete = it },
-                            onOpenHomeworkAttachment = { hw ->
-                                scope.launch {
-                                    Toast.makeText(context, "Opening ${hw.attachmentName}...", Toast.LENGTH_SHORT).show()
-                                    viewModel.loadHomeworkChunks(hw.id)
-                                        .onSuccess { chunks ->
-                                            val bytes = MediaFileHelper.decodeChunksToBytes(chunks)
-                                            MediaFileHelper.openBytesWithSystemViewer(context, bytes, hw.attachmentName, hw.attachmentMimeType)
-                                                .onFailure { Toast.makeText(context, "No viewer app found", Toast.LENGTH_SHORT).show() }
-                                        }
-                                        .onFailure { Toast.makeText(context, "Failed to download attachment", Toast.LENGTH_SHORT).show() }
-                                }
-                            },
-                            onPublishResults = { showPublishResults = true },
-                            onEditResult = { resultPendingEdit = it },
-                            onPostUpdate = { if (isMainAdmin) showPostUpdate = true },
-                            onEditUpdate = { if (isMainAdmin) updatePendingEdit = it },
-                            onDeleteUpdate = { if (isMainAdmin) updatePendingDelete = it },
-                            onRequestTest = { showRequestTest = true },
-                            onResolveTestRequest = { req, approve, note ->
-                                viewModel.resolveTestRequest(req, approve, note, profile.displayName)
-                            },
-                            onWithdrawTestRequest = { req -> viewModel.deleteTestRequest(req.id) },
-                            modifier = contentMod
-                        )
-                        TeacherTab.DOUBTS -> TeacherDoubtsInboxTab(
-                            profile = profile,
-                            doubts = teacherDoubts,
-                            busy = busy,
-                            onOpenQuestionAttachment = { doubt ->
-                                scope.launch {
-                                    Toast.makeText(context, "Opening ${doubt.attachmentName}...", Toast.LENGTH_SHORT).show()
-                                    viewModel.loadDoubtQuestionChunks(doubt.id)
-                                        .onSuccess { chunks ->
-                                            val bytes = MediaFileHelper.decodeChunksToBytes(chunks)
-                                            MediaFileHelper.openBytesWithSystemViewer(
-                                                context,
-                                                bytes,
-                                                doubt.attachmentName,
-                                                doubt.attachmentMimeType
-                                            ).onFailure {
-                                                Toast.makeText(context, "No viewer app found", Toast.LENGTH_SHORT).show()
+
+                        TeacherTab.INBOX -> if (featuresViewModel != null) {
+                            AdminInboxScreen(
+                                items = adminInbox,
+                                resolverName = profile.displayName,
+                                busy = featuresBusy,
+                                onToggleResolved = { itemId, resolved ->
+                                    featuresViewModel.toggleInboxResolved(itemId, resolved, profile.displayName)
+                                },
+                                onPostNote = { title, msg, severity, studentName ->
+                                    featuresViewModel.postInboxNote(title, msg, severity, studentName, profile.branchEnum.name)
+                                },
+                                onSyncAtRiskNow = {
+                                    featuresViewModel.syncAtRiskToInbox(buildAtRiskAlerts())
+                                },
+                                onOpenAtRiskDashboard = {
+                                    featuresViewModel.track(profile, "AT_RISK", "Opened at-risk dashboard")
+                                    showAtRisk = true
+                                },
+                                onBack = { activeTab = TeacherTab.HOME }
+                            )
+                        } else {
+                            Box(modifier = contentMod, contentAlignment = Alignment.Center) {
+                                Text("Admin Inbox is unavailable right now.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+
+                        TeacherTab.CLASSES -> when (classesSubView) {
+                            "ATTENDANCE" -> EmbeddedAttendance("Back to Classes") { classesSubView = null }
+                            "HW_TESTS" -> EmbeddedHwExams("Back to Classes", "HW, Results & Requests") { classesSubView = null }
+                            else -> TeacherClassesHub(
+                                atRiskCount = atRiskCount,
+                                pendingSubmissionsCount = submissions.count { it.statusEnum == SubmissionStatus.SUBMITTED },
+                                pendingTestRequestsCount = pendingTestRequestsCount,
+                                onOpenAttendance = { classesSubView = "ATTENDANCE" },
+                                onOpenTimetable = {
+                                    featuresViewModel?.track(profile, "TIMETABLE", "Opened class timetable")
+                                    showClassTimetable = true
+                                },
+                                onOpenHomework = {
+                                    hubSubTab = 0
+                                    classesSubView = "HW_TESTS"
+                                },
+                                onOpenAtRisk = {
+                                    featuresViewModel?.track(profile, "AT_RISK", "Opened at-risk dashboard")
+                                    showAtRisk = true
+                                },
+                                onOpenResultsAndRequests = {
+                                    hubSubTab = 1
+                                    classesSubView = "HW_TESTS"
+                                },
+                                modifier = contentMod
+                            )
+                        }
+
+                        TeacherTab.TESTS_AI -> when (testsAiSubView) {
+                            "DOUBTS" -> EmbeddedDoubtsInbox("Back to Tests & AI") { testsAiSubView = null }
+                            else -> TeacherTestsAiHub(
+                                openQuizCount = openQuizCount,
+                                openOnlineTestCount = onlineTests.count { it.active },
+                                checkedPapersCount = checkedPapers.size,
+                                pendingDoubtsCount = pendingDoubtsCount,
+                                onOpenAiTestChecker = { showAiTestChecker = true },
+                                onOpenPaperStudio = { showPaperStudio = true },
+                                onOpenLectureQuizzes = {
+                                    featuresViewModel?.track(profile, "LECTURE_QUIZ", "Opened teacher lecture quizzes")
+                                    showLectureQuizzes = true
+                                },
+                                onOpenOnlineTests = {
+                                    featuresViewModel?.track(profile, "ONLINE_TESTS", "Opened online tests")
+                                    showOnlineTests = true
+                                },
+                                onOpenCheckedPapers = {
+                                    featuresViewModel?.track(profile, "CHECKED_PAPERS", "Opened checked papers")
+                                    showCheckedPapers = true
+                                },
+                                onOpenDoubtsInbox = { testsAiSubView = "DOUBTS" },
+                                modifier = contentMod
+                            )
+                        }
+
+                        TeacherTab.MORE -> if (isMainAdmin) {
+                            val otherTeachers = remember(teacherRequests, profile.uid) {
+                                teacherRequests.filter { it.uid != profile.uid }
+                            }
+                            val pendingTeachers = remember(otherTeachers) {
+                                otherTeachers.filter { it.roleStatusEnum == RoleStatus.PENDING }
+                            }
+                            val approvedTeachers = remember(otherTeachers) {
+                                otherTeachers.filter { it.roleStatusEnum == RoleStatus.APPROVED }
+                            }
+                            val activeAdminEmails = remember(adminAccounts) {
+                                adminAccounts.filter { it.active }.map { AcademyFormat.normalizeEmail(it.email) }.toSet()
+                            }
+                            when (moreSubView) {
+                                "TEACHER_APPROVALS" -> {
+                                    BackHandler { moreSubView = null }
+                                    Column(modifier = contentMod) {
+                                        HubSubScreenBackBar(
+                                            title = "Approvals & Accounts",
+                                            parentLabel = "Back to More",
+                                            onBack = { moreSubView = null }
+                                        )
+                                        LazyColumn(
+                                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            item {
+                                                MainAdminApprovalCard(
+                                                    pendingTeachers = pendingTeachers,
+                                                    approvedTeachers = approvedTeachers,
+                                                    isPrimaryAdmin = isPrimaryAdmin,
+                                                    activeAdminEmails = activeAdminEmails,
+                                                    busy = busy,
+                                                    onApprove = { t -> viewModel.updateTeacherStatus(t.uid, t.displayName.ifBlank { "Teacher" }, RoleStatus.APPROVED) },
+                                                    onReject = { t -> viewModel.updateTeacherStatus(t.uid, t.displayName.ifBlank { "Teacher" }, RoleStatus.REJECTED) },
+                                                    onPromoteToAdmin = { teacher ->
+                                                        createAdminPrefill = Triple(
+                                                            teacher.displayName.ifBlank { "" },
+                                                            teacher.email,
+                                                            teacher.branchEnum.name
+                                                        )
+                                                    }
+                                                )
+                                            }
+                                            item {
+                                                AdminTestRequestsCard(
+                                                    requests = testRequests,
+                                                    busy = busy,
+                                                    onApprove = { req, note -> viewModel.resolveTestRequest(req, true, note, profile.displayName) },
+                                                    onDecline = { req, note -> viewModel.resolveTestRequest(req, false, note, profile.displayName) }
+                                                )
+                                            }
+                                            item {
+                                                MainAdminStudentAccountsCard(
+                                                    students = students,
+                                                    busy = busy,
+                                                    onDeleteStudent = { studentPendingDelete = it }
+                                                )
                                             }
                                         }
-                                        .onFailure {
-                                            Toast.makeText(context, "Failed to open attachment", Toast.LENGTH_SHORT).show()
-                                        }
+                                    }
                                 }
-                            },
-                            onOpenSolutionPdf = { doubt ->
-                                scope.launch {
-                                    Toast.makeText(context, "Opening ${doubt.solutionFileName}...", Toast.LENGTH_SHORT).show()
-                                    viewModel.loadDoubtSolutionChunks(doubt.id)
-                                        .onSuccess { chunks ->
-                                            val bytes = MediaFileHelper.decodeChunksToBytes(chunks)
-                                            MediaFileHelper.openBytesWithSystemViewer(
-                                                context,
-                                                bytes,
-                                                doubt.solutionFileName,
-                                                "application/pdf"
-                                            ).onFailure {
-                                                Toast.makeText(context, "Install a PDF viewer app", Toast.LENGTH_SHORT).show()
+                                "CO_ADMINS" -> {
+                                    BackHandler { moreSubView = null }
+                                    Column(modifier = contentMod) {
+                                        HubSubScreenBackBar(
+                                            title = "Co-Admin Management",
+                                            parentLabel = "Back to More",
+                                            onBack = { moreSubView = null }
+                                        )
+                                        LazyColumn(
+                                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 112.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            item {
+                                                if (isPrimaryAdmin) {
+                                                    AdminAccountsCard(
+                                                        adminAccounts = adminAccounts,
+                                                        busy = busy,
+                                                        onCreateAdmin = { createAdminPrefill = Triple("", "", "ALL") },
+                                                        onToggleActive = { acc, active -> viewModel.setAdminAccountActive(acc, active) },
+                                                        onDeleteAdmin = { acc -> viewModel.deleteAdminAccount(acc) }
+                                                    )
+                                                } else {
+                                                    AcademyCard(modifier = Modifier.fillMaxWidth()) {
+                                                        Text(
+                                                            text = "Only the primary owner admin can add, deactivate, or remove co-admin accounts.",
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            modifier = Modifier.padding(16.dp)
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
-                                        .onFailure {
-                                            Toast.makeText(context, "Failed to open solution PDF", Toast.LENGTH_SHORT).show()
-                                        }
+                                    }
                                 }
-                            },
-                            onOpenSolutionVideo = { doubt -> playingVideoDoubt = doubt },
-                            isMainAdmin = isMainAdmin,
-                            driveBridgeConfig = driveBridgeConfig,
-                            onOpenDriveSetup = { if (isMainAdmin) showDriveSetup = true },
-                            onCleanupExpiredVideos = { cfg, list ->
-                                viewModel.deleteExpiredDoubtVideos(cfg, list, silent = false)
-                            },
-                            onSolveDoubt = { doubt, note, attachedPdf, solutionVideo, autoGen, onSuccess ->
-                                viewModel.solveTeacherDoubt(
-                                    doubt = doubt,
-                                    solutionNote = note,
-                                    attachedPdf = attachedPdf,
-                                    solutionVideo = solutionVideo,
-                                    autoGeneratePdf = autoGen,
-                                    solverName = profile.displayName,
-                                    onSuccess = onSuccess
+                                else -> AdminMoreHub(
+                                    profile = profile,
+                                    isPrimaryAdmin = isPrimaryAdmin,
+                                    pendingTeacherRequests = pendingTeacherCount,
+                                    coAdminCount = adminAccounts.count { it.active },
+                                    pendingLeaveCount = pendingLeaveCount,
+                                    atRiskCount = atRiskCount,
+                                    activePopupsCount = academyPopups.count { it.active },
+                                    onOpenTeacherApprovals = { moreSubView = "TEACHER_APPROVALS" },
+                                    onOpenCoAdmins = { moreSubView = "CO_ADMINS" },
+                                    onOpenLeaveManagement = {
+                                        featuresViewModel?.track(profile, "LEAVE_MGMT", "Opened leave management")
+                                        showLeaveManagement = true
+                                    },
+                                    onOpenAtRisk = {
+                                        featuresViewModel?.track(profile, "AT_RISK", "Opened at-risk dashboard")
+                                        showAtRisk = true
+                                    },
+                                    onOpenPopups = {
+                                        featuresViewModel?.track(profile, "POPUPS", "Opened popups manager")
+                                        showAdminPopups = true
+                                    },
+                                    onOpenUsageMonitoring = {
+                                        featuresViewModel?.track(profile, "USAGE_MONITOR", "Opened usage monitor")
+                                        showUsageMonitoring = true
+                                    },
+                                    onOpenDoubtsPrivacy = {
+                                        activeTab = TeacherTab.ACADEMICS
+                                        academicsSubView = "DOUBTS"
+                                    },
+                                    onOpenTeamOffice = {
+                                        featuresViewModel?.track(profile, "TEAM_OFFICE", "Opened Team Office API")
+                                        showTeamOffice = true
+                                    },
+                                    onOpenDriveBridge = { showDriveSetup = true },
+                                    onOpenRazorpaySettings = { showRazorpaySetup = true },
+                                    onOpenMessagingGateway = { showMessagingGateway = true },
+                                    onOpenNotificationSettings = { showNotificationSettings = true },
+                                    onOpenExportReports = { showExportReports = true },
+                                    onOpenEditProfile = { showEditProfile = true },
+                                    onOpenAbout = { showAbout = true },
+                                    onSignOut = onSignOut,
+                                    modifier = contentMod
                                 )
-                            },
-                            modifier = contentMod
-                        )
+                            }
+                        } else {
+                            TeacherMoreHub(
+                                profile = profile,
+                                pendingLeaveCount = pendingLeaveCount,
+                                openInboxCount = openInboxCount,
+                                onOpenLeaveManagement = {
+                                    featuresViewModel?.track(profile, "LEAVE_MGMT", "Opened leave management")
+                                    showLeaveManagement = true
+                                },
+                                onOpenAdminInbox = {
+                                    featuresViewModel?.track(profile, "ADMIN_INBOX", "Opened admin inbox")
+                                    showAdminInbox = true
+                                },
+                                onOpenAnnouncements = {
+                                    activeTab = TeacherTab.CLASSES
+                                    classesSubView = "HW_TESTS"
+                                    hubSubTab = 2
+                                },
+                                onOpenEditProfile = { showEditProfile = true },
+                                onOpenNotificationSettings = { showNotificationSettings = true },
+                                onOpenAbout = { showAbout = true },
+                                onSignOut = onSignOut,
+                                modifier = contentMod
+                            )
+                        }
                     }
                 }
             }
@@ -842,6 +1474,19 @@ fun TeacherPortal(
             onSave = { cfg ->
                 viewModel.saveRazorpayConfig(cfg) { showRazorpaySetup = false }
             }
+        )
+    }
+
+    if (isMainAdmin && showMessagingGateway) {
+        com.example.ui.components.MessagingGatewaySettingsDialog(
+            onDismiss = { showMessagingGateway = false }
+        )
+    }
+
+    if (lastAbsentAlerts.isNotEmpty()) {
+        com.example.ui.components.AbsentAlertsSummaryDialog(
+            alerts = lastAbsentAlerts,
+            onDismiss = { viewModel.clearLastAbsentAlerts() }
         )
     }
 
@@ -894,9 +1539,11 @@ fun TeacherPortal(
             batches = batches,
             busy = busy,
             onDismiss = { showCreateHomework = false },
-            onPost = { title, instr, subj, bId, b, g, st, due, type, file, link ->
+            onPost = { title, instr, subj, bId, b, g, st, due, type, file, link, streamOverride, targetStreams ->
                 viewModel.createHomework(
-                    title, instr, subj, bId, b, g, st, due, type, file, link, profile.displayName
+                    title, instr, subj, bId, b, g, st, due, type, file, link, profile.displayName,
+                    targetStreamOverride = streamOverride,
+                    targetStreams = targetStreams
                 ) { showCreateHomework = false }
             }
         )
@@ -943,8 +1590,11 @@ fun TeacherPortal(
         PostExamUpdateDialog(
             busy = busy,
             onDismiss = { showPostUpdate = false },
-            onPost = { title, msg, cat, board, grade, stream, date, imp ->
-                viewModel.postUpdate(title, msg, cat, board, grade, stream, "", date, profile.displayName, imp) {
+            onPost = { title, msg, cat, board, grade, stream, date, imp, targetStreams ->
+                viewModel.postUpdate(
+                    title, msg, cat, board, grade, stream, "", date, profile.displayName, imp,
+                    targetStreams = targetStreams
+                ) {
                     showPostUpdate = false
                 }
             }
@@ -1125,6 +1775,16 @@ fun TeacherPortal(
                     parentPhone = pPhone,
                     address = addr
                 ) { studentPendingEdit = null }
+            },
+            onLinkParent = { parentEmailOrUid ->
+                viewModel.linkParentToStudent(target, parentEmailOrUid) {
+                    studentPendingEdit = null
+                }
+            },
+            onUnlinkParent = {
+                viewModel.unlinkParentFromStudent(target) {
+                    studentPendingEdit = null
+                }
             }
         )
     }
@@ -1260,6 +1920,17 @@ private fun TeacherAnalyticsTab(
     onOpenLectureQuizzes: () -> Unit,
     atRiskCount: Int,
     onOpenAtRisk: () -> Unit,
+    openInboxCount: Int = 0,
+    pendingPracticeCount: Int = 0,
+    pendingLeaveCount: Int = 0,
+    onOpenAdminInbox: () -> Unit = {},
+    onOpenCheckedPapers: () -> Unit = {},
+    onOpenOnlineTests: () -> Unit = {},
+    onOpenLeaveManagement: () -> Unit = {},
+    onOpenClassTimetable: () -> Unit = {},
+    onOpenPopups: () -> Unit = {},
+    onOpenUsageMonitor: () -> Unit = {},
+    onOpenTeamOffice: () -> Unit = {},
     onOpenHomework: () -> Unit,
     onOpenRequests: () -> Unit,
     onSignOut: () -> Unit,
@@ -1561,6 +2232,84 @@ private fun TeacherAnalyticsTab(
                         onClick = onOpenAtRisk,
                         modifier = Modifier.weight(1f).testTag("open_at_risk_card")
                     )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    DashboardToolTile(
+                        title = "Admin Inbox",
+                        subtitle = if (openInboxCount > 0) "$openInboxCount open alerts" else "All caught up",
+                        icon = Icons.Rounded.Inbox,
+                        highlighted = openInboxCount > 0,
+                        onClick = onOpenAdminInbox,
+                        modifier = Modifier.weight(1f).testTag("open_admin_inbox_card")
+                    )
+                    DashboardToolTile(
+                        title = "Checked Papers",
+                        subtitle = if (pendingPracticeCount > 0) "$pendingPracticeCount practice active" else "AI practice loop",
+                        icon = Icons.Rounded.FactCheck,
+                        highlighted = false,
+                        onClick = onOpenCheckedPapers,
+                        modifier = Modifier.weight(1f).testTag("open_checked_papers_card")
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    DashboardToolTile(
+                        title = "Online Tests",
+                        subtitle = "Remote home portal",
+                        icon = Icons.Rounded.LaptopChromebook,
+                        highlighted = false,
+                        onClick = onOpenOnlineTests,
+                        modifier = Modifier.weight(1f).testTag("open_online_tests_card")
+                    )
+                    DashboardToolTile(
+                        title = "Leave Manager",
+                        subtitle = if (pendingLeaveCount > 0) "$pendingLeaveCount pending review" else "Casual & approved",
+                        icon = Icons.Rounded.EventBusy,
+                        highlighted = pendingLeaveCount > 0,
+                        onClick = onOpenLeaveManagement,
+                        modifier = Modifier.weight(1f).testTag("open_leave_mgmt_card")
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    DashboardToolTile(
+                        title = "Class Timetable",
+                        subtitle = if (isMainAdmin) "Manage slots & rooms" else "View schedule",
+                        icon = Icons.Rounded.Schedule,
+                        highlighted = false,
+                        onClick = onOpenClassTimetable,
+                        modifier = Modifier.weight(1f).testTag("open_class_timetable_card")
+                    )
+                    if (isMainAdmin) {
+                        DashboardToolTile(
+                            title = "Popups",
+                            subtitle = "Events & promos",
+                            icon = Icons.Rounded.Campaign,
+                            highlighted = false,
+                            onClick = onOpenPopups,
+                            modifier = Modifier.weight(1f).testTag("open_popups_card")
+                        )
+                    } else {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+                if (isMainAdmin) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                        DashboardToolTile(
+                            title = "Usage Monitor",
+                            subtitle = "Active users & logs",
+                            icon = Icons.Rounded.MonitorHeart,
+                            highlighted = false,
+                            onClick = onOpenUsageMonitor,
+                            modifier = Modifier.weight(1f).testTag("open_usage_monitor_card")
+                        )
+                        DashboardToolTile(
+                            title = "Team Office API",
+                            subtitle = "Attachment scaffold",
+                            icon = Icons.Rounded.FolderShared,
+                            highlighted = false,
+                            onClick = onOpenTeamOffice,
+                            modifier = Modifier.weight(1f).testTag("open_team_office_card")
+                        )
+                    }
                 }
             }
         }
@@ -1910,190 +2659,7 @@ private fun DashboardToolTile(
     }
 }
 
-@Composable
-private fun TeacherAttendanceTab(
-    batches: List<AcademyBatch>,
-    students: List<StudentRecord>,
-    attendance: List<AttendanceRecord>,
-    busy: Boolean,
-    onSave: (batchId: String, date: String, subject: String, marks: List<Pair<StudentRecord, AttendanceStatus>>) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var selectedBranch by remember { mutableStateOf<AcademyBranch?>(null) }
-    var selectedBoard by remember { mutableStateOf<AcademicBoard?>(null) }
-    var dateIso by remember { mutableStateOf(AcademyFormat.todayIso()) }
-    var subject by remember { mutableStateOf("General Session") }
-    val draftMarks = remember { mutableStateMapOf<String, AttendanceStatus>() }
 
-    val filteredStudents = remember(students, selectedBranch, selectedBoard) {
-        students.filter { s ->
-            val branchOk = selectedBranch == null || s.branchEnum == selectedBranch
-            val boardOk = selectedBoard == null || s.boardEnum == selectedBoard
-            branchOk && boardOk
-        }
-    }
-
-    val batchKey = remember(selectedBranch, selectedBoard, batches) {
-        when {
-            selectedBranch != null && selectedBoard != null ->
-                batches.firstOrNull { it.branchEnum == selectedBranch && it.boardEnum == selectedBoard }?.id
-                    ?: "${selectedBoard!!.name}_${selectedBranch!!.name.lowercase()}"
-            selectedBranch != null -> "branch_${selectedBranch!!.name.lowercase()}"
-            selectedBoard != null ->
-                batches.firstOrNull { it.boardEnum == selectedBoard }?.id ?: "board_${selectedBoard!!.name}"
-            else -> "all_batches"
-        }
-    }
-
-    // Seed draft status from saved attendance for this date
-    LaunchedEffect(dateIso, attendance, filteredStudents) {
-        filteredStudents.forEach { s ->
-            val saved = attendance.firstOrNull { it.studentId == s.id && it.date == dateIso }
-            if (saved != null) {
-                draftMarks[s.id] = saved.statusEnum
-            } else if (!draftMarks.containsKey(s.id)) {
-                draftMarks[s.id] = AttendanceStatus.PRESENT
-            }
-        }
-    }
-
-    fun shiftDate(days: Int) {
-        try {
-            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            val cal = Calendar.getInstance()
-            cal.time = fmt.parse(dateIso) ?: cal.time
-            cal.add(Calendar.DAY_OF_MONTH, days)
-            dateIso = fmt.format(cal.time)
-        } catch (_: Exception) {
-            dateIso = AcademyFormat.todayIso()
-        }
-    }
-
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Text("Attendance Tracker", style = MaterialTheme.typography.headlineLarge)
-            Text("Tap P / A / L for each student and save.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        item {
-            AcademyCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(onClick = { shiftDate(-1) }) { Icon(Icons.Rounded.ChevronLeft, "Previous day") }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(AcademyFormat.formatDisplayDate(dateIso), style = MaterialTheme.typography.titleMedium)
-                            Text(dateIso, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        IconButton(onClick = { shiftDate(1) }) { Icon(Icons.Rounded.ChevronRight, "Next day") }
-                    }
-                    OutlinedTextField(
-                        value = subject, onValueChange = { subject = it },
-                        label = { Text("Lecture / Subject") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        FilterChip(selected = selectedBranch == null, onClick = { selectedBranch = null }, label = { Text("All Branches") })
-                        AcademyBranch.entries.forEach { br ->
-                            FilterChip(selected = selectedBranch == br, onClick = { selectedBranch = br }, label = { Text(br.shortLabel) })
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        FilterChip(selected = selectedBoard == null, onClick = { selectedBoard = null }, label = { Text("All Boards") })
-                        AcademicBoard.entries.forEach { b ->
-                            FilterChip(selected = selectedBoard == b, onClick = { selectedBoard = b }, label = { Text(b.shortLabel) })
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = { filteredStudents.forEach { draftMarks[it.id] = AttendanceStatus.PRESENT } },
-                            modifier = Modifier.weight(1f)
-                        ) { Text("Mark All Present") }
-                        Button(
-                            onClick = {
-                                val marks = filteredStudents.map { it to (draftMarks[it.id] ?: AttendanceStatus.PRESENT) }
-                                onSave(batchKey, dateIso, subject, marks)
-                            },
-                            enabled = !busy && filteredStudents.isNotEmpty(),
-                            modifier = Modifier.weight(1f).testTag("save_attendance_button")
-                        ) { Text("Save (${filteredStudents.size})") }
-                    }
-                }
-            }
-        }
-        if (filteredStudents.isEmpty()) {
-            item {
-                EmptyStateView(
-                    title = "No students in this filter",
-                    subtitle = "Enroll students or switch the board filter above.",
-                    icon = Icons.Rounded.EventAvailable
-                )
-            }
-        } else {
-            items(filteredStudents, key = { it.id }) { student ->
-                val current = draftMarks[student.id] ?: AttendanceStatus.PRESENT
-                AcademyCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(student.fullName, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "${student.branchEnum.shortLabel} • ${student.boardEnum.shortLabel} ${student.gradeInt}th • Overall ${student.attendancePercent}%",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            AttendanceStatus.entries.forEach { status ->
-                                val selected = current == status
-                                val activeBg = when (status) {
-                                    AttendanceStatus.PRESENT -> AcademyTheme.semantic.success
-                                    AttendanceStatus.ABSENT -> AcademyTheme.semantic.danger
-                                    AttendanceStatus.LATE -> AcademyTheme.semantic.warning
-                                }
-                                Surface(
-                                    modifier = Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable { draftMarks[student.id] = status },
-                                    color = if (selected) activeBg else MaterialTheme.colorScheme.surfaceVariant,
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            status.shortLabel,
-                                            style = MaterialTheme.typography.labelLarge.copy(
-                                                color = if (selected) {
-                                                    if (com.example.ui.theme.LocalThemeController.current.isDark) com.example.ui.theme.AcademyNavyDeep else Color.White
-                                                } else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 
 

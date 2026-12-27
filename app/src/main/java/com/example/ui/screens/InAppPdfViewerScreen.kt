@@ -257,7 +257,7 @@ fun InAppPdfViewerScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = androidx.compose.ui.graphics.Color.Transparent,
         topBar = {
             Surface(
                 color = MaterialTheme.colorScheme.surface,

@@ -21,7 +21,8 @@ sealed interface UiState<out T> {
 
 enum class UserRole(val label: String) {
     TEACHER("Admin / Teacher"),
-    STUDENT("Student / Parent");
+    STUDENT("Student"),
+    PARENT("Parent / Guardian");
 
     companion object {
         fun fromRaw(raw: String?): UserRole =
@@ -103,15 +104,82 @@ enum class AcademicStream(val label: String) {
     FOUNDATION("Foundation"),
     SCIENCE("Science"),
     COMMERCE("Commerce"),
-    HUMANITIES("Humanities");
+    HUMANITIES("Arts");
 
     companion object {
         fun fromRaw(raw: String?): AcademicStream =
-            entries.firstOrNull { it.name == raw } ?: FOUNDATION
+            fromRawOrNull(raw) ?: FOUNDATION
+
+        fun fromRawOrNull(raw: String?): AcademicStream? {
+            val clean = raw?.trim()?.uppercase(Locale.US).orEmpty()
+            return when (clean) {
+                "FOUNDATION" -> FOUNDATION
+                "SCIENCE" -> SCIENCE
+                "COMMERCE" -> COMMERCE
+                "HUMANITIES", "ARTS" -> HUMANITIES
+                else -> null
+            }
+        }
 
         fun availableForGrade(grade: Int): List<AcademicStream> =
             if (grade in 6..10) listOf(FOUNDATION)
             else listOf(SCIENCE, COMMERCE, HUMANITIES)
+
+        fun displayLabelFor(grade: Int, rawStream: String?): String {
+            if (grade in 6..10) return FOUNDATION.label
+            return when (val parsed = fromRawOrNull(rawStream)) {
+                SCIENCE, COMMERCE, HUMANITIES -> parsed.label
+                else -> "Unassigned / All"
+            }
+        }
+
+        /**
+         * Normalizes multi-stream targeting list to canonical Firestore keys (`SCIENCE`, `COMMERCE`, `HUMANITIES`).
+         * Empty list means "ALL" streams.
+         */
+        fun normalizeTargets(streams: Collection<AcademicStream>): List<String> {
+            val senior = streams.filter { it != FOUNDATION }.map { it.name }.distinct()
+            return if (senior.isEmpty() || senior.size >= 3) emptyList() else senior
+        }
+
+        /**
+         * Checks whether a student in (grade, streamRaw) matches a targeted stream / targetStreams list.
+         * Classes 6–10 ignore streams. For Classes 11–12:
+         * - `targetStream` blank or `"ALL"` and empty `targetStreams` matches everyone.
+         * - Unassigned/missing stream records match `"ALL"` (and show under `"Unassigned / All"` in rosters).
+         */
+        fun matchesStreamTarget(
+            studentGrade: Int,
+            studentStreamRaw: String?,
+            targetStream: String?,
+            targetStreams: List<String> = emptyList()
+        ): Boolean {
+            if (studentGrade in 6..10) return true
+            val normalizedList = targetStreams.map { it.trim().uppercase(Locale.US) }.filter { it.isNotEmpty() }
+            if (normalizedList.contains("ALL")) return true
+            val single = targetStream?.trim()?.uppercase(Locale.US).orEmpty()
+            val effectiveTargets = if (normalizedList.isNotEmpty()) {
+                normalizedList.mapNotNull { fromRawOrNull(it) }.filter { it != FOUNDATION }.toSet()
+            } else if (single.isEmpty() || single == "ALL") {
+                return true
+            } else {
+                setOfNotNull(fromRawOrNull(single)).filter { it != FOUNDATION }.toSet()
+            }
+            if (effectiveTargets.isEmpty()) return true
+            val studentStream = fromRawOrNull(studentStreamRaw)
+            if (studentStream == null || studentStream == FOUNDATION) return false
+            return studentStream in effectiveTargets
+        }
+
+        fun formatTargetLabel(targetStream: String?, targetStreams: List<String> = emptyList()): String {
+            val normalizedList = targetStreams.map { it.trim().uppercase(Locale.US) }.filter { it.isNotEmpty() }
+            if (normalizedList.contains("ALL")) return "All Streams"
+            val mapped = normalizedList.mapNotNull { fromRawOrNull(it) }.filter { it != FOUNDATION }
+            if (mapped.isNotEmpty()) return mapped.joinToString(", ") { it.label }
+            val single = targetStream?.trim()?.uppercase(Locale.US).orEmpty()
+            if (single.isEmpty() || single == "ALL") return "All Streams"
+            return fromRawOrNull(single)?.label ?: "All Streams"
+        }
     }
 }
 
@@ -202,6 +270,9 @@ data class UserProfile(
     val branch: String = AcademyBranch.GGC.name,
     val rollNumber: String = "",
     val subjects: String = "",
+    val linkedStudentIds: List<String> = emptyList(),
+    val linkedStudentOwnerUids: List<String> = emptyList(),
+    val childHint: String = "",
     val profileComplete: Boolean = false,
     val alertsEnabled: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -251,6 +322,8 @@ data class StudentRecord(
     val studentPhone: String = "",
     val parentName: String = "",
     val parentPhone: String = "",
+    val parentOwnerUid: String = "",
+    val parentEmail: String = "",
     val address: String = "",
     val totalAnnualFee: Long = 0L,
     val paidFee: Long = 0L,
@@ -266,6 +339,12 @@ data class StudentRecord(
     val feeStatusEnum: FeeStatus get() = FeeStatus.fromRaw(feeStatus)
     val gradeInt: Int get() = grade.toInt().coerceIn(6, 12)
     val pendingFee: Long get() = (totalAnnualFee - paidFee).coerceAtLeast(0L)
+    val seniorStreamOrNull: AcademicStream?
+        get() = if (gradeInt in 11..12) {
+            AcademicStream.fromRawOrNull(stream)?.takeIf { it != AcademicStream.FOUNDATION }
+        } else AcademicStream.FOUNDATION
+    val streamDisplayLabel: String
+        get() = AcademicStream.displayLabelFor(gradeInt, stream)
     val attendancePercent: Int
         get() = if (attendanceTotal <= 0L) 0 else ((attendancePresent.toDouble() / attendanceTotal) * 100.0).roundToInt()
 }
@@ -318,6 +397,7 @@ data class HomeworkAssignment(
     val board: String = AcademicBoard.CBSE.name,
     val grade: Long = 10L,
     val stream: String = AcademicStream.FOUNDATION.name,
+    val targetStreams: List<String> = emptyList(),
     val dueDate: String = "",
     val submissionType: String = SubmissionType.HOME_PDF_REQUIRED.name,
     val attachmentName: String = "",
@@ -403,6 +483,7 @@ data class ExamUpdate(
     val targetBoard: String = "ALL",
     val targetGrade: Long = 0L,
     val targetStream: String = "ALL",
+    val targetStreams: List<String> = emptyList(),
     val batchId: String = "",
     val examDate: String = "",
     val authorUid: String = "",
@@ -495,9 +576,15 @@ data class PushNotificationAlert(
     val targetScope: String = "STUDENT",
     val targetStudentOwnerUid: String = "",
     val targetStudentId: String = "",
+    val targetParentUid: String = "",
+    val parentPhone: String = "",
+    val dispatchChannel: String = "IN_APP",
+    val gatewayStatus: String = "",
     val targetBranch: String = "ALL",
     val targetBoard: String = "ALL",
     val targetGrade: Long = 0L,
+    val targetStream: String = "ALL",
+    val targetStreams: List<String> = emptyList(),
     val targetTopic: String = "",
     val senderUid: String = "",
     val senderName: String = "",
@@ -808,6 +895,7 @@ data class LectureQuiz(
     val board: String = AcademicBoard.CBSE.name,
     val grade: Long = 10L,
     val stream: String = AcademicStream.FOUNDATION.name,
+    val targetStreams: List<String> = emptyList(),
     val branch: String = "ALL",
     val batchId: String = "",
     val durationMinutes: Long = 15L,
@@ -830,7 +918,11 @@ data class LectureQuiz(
         get() = if (branch == "ALL" || branch.isBlank()) "All Branches"
         else AcademyBranch.fromRaw(branch).shortLabel
     val classLabel: String
-        get() = AcademyFormat.batchDisplayLabel(boardEnum, gradeInt, streamEnum) + " • $branchLabel"
+        get() {
+            val base = if (gradeInt in 6..10) "Class $gradeInt • ${boardEnum.shortLabel}"
+            else "Class $gradeInt ${AcademicStream.formatTargetLabel(stream, targetStreams)} • ${boardEnum.shortLabel}"
+            return "$base • $branchLabel"
+        }
     val availableUntilMillis: Long get() = availableUntil?.toDate()?.time ?: 0L
     val isDeadlinePassed: Boolean
         get() = availableUntilMillis > 0L && System.currentTimeMillis() >= availableUntilMillis
@@ -842,7 +934,13 @@ data class LectureQuiz(
     fun matchesStudent(profile: UserProfile, student: StudentRecord?): Boolean {
         val boardOk = board == profile.board
         val gradeOk = gradeInt == profile.gradeInt
-        val streamOk = gradeInt in 6..10 || stream == profile.stream
+        val effectiveStream = student?.stream?.takeIf { it.isNotBlank() } ?: profile.stream
+        val streamOk = AcademicStream.matchesStreamTarget(
+            studentGrade = profile.gradeInt,
+            studentStreamRaw = effectiveStream,
+            targetStream = stream,
+            targetStreams = targetStreams
+        )
         val branchOk = branch == "ALL" || branch.isBlank() || branch == profile.branch
         val batchOk = batchId.isBlank() || student?.batchId.isNullOrBlank() || batchId == student?.batchId
         return boardOk && gradeOk && streamOk && branchOk && batchOk

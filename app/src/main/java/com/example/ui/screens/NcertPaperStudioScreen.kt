@@ -218,7 +218,7 @@ fun NcertPaperStudioScreen(
     } else {
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         bottomBar = {
             if (uiState is PaperStudioUiState.Idle && modeIndex == 0 && selectedBankQuestions.isNotEmpty()) {
                 Surface(

@@ -3,9 +3,14 @@ import {
   esc, safeHttpUrl, branchLabel, streamLabel, batchDisplayLabel,
   formatInr, formatDisplayDate, formatTimestamp, formatFileSize,
   formatCountdown, computeGradeLabel, attendancePercent,
-  renderDonutSvg, renderLineChartSvg, tsMillis
+  renderDonutSvg, renderLineChartSvg, tsMillis, matchesStreamTarget
 } from "./data.js";
 import { renderStudentQuizzesScreen, quizMatchesStudent, isQuizOpen } from "./quiz-module.js";
+import {
+  renderTimetableScreen, renderPerformanceScreen, renderOnlineTestsScreen,
+  renderCheckedPapersScreen, renderStudentLeaveScreen, renderAskAiWebNoticeCard,
+  recordMatchesStudent
+} from "./student-features.js";
 
 export function renderStudentView(state) {
   const {
@@ -21,9 +26,16 @@ export function renderStudentView(state) {
 
   const myHomework = homework.filter((hw) => {
     const matchBG = hw.board === profile.board && Number(hw.grade) === Number(profile.grade);
+    const streamOk = matchesStreamTarget(profile.grade, profile.stream || student?.stream, hw.stream, hw.targetStreams);
     const branchSuffix = `_${String(profile.branch || "GGC").toLowerCase()}`;
     const branchOk = !hw.batchId || (student?.batchId && hw.batchId === student.batchId) || hw.batchId.endsWith(branchSuffix);
-    return matchBG && branchOk;
+    return matchBG && streamOk && branchOk;
+  });
+  const myUpdates = updates.filter((u) => {
+    const boardOk = !u.targetBoard || u.targetBoard === "ALL" || u.targetBoard === profile.board;
+    const gradeOk = !u.targetGrade || Number(u.targetGrade) === 0 || Number(u.targetGrade) === Number(profile.grade);
+    const streamOk = !u.targetGrade || Number(u.targetGrade) === 0 || matchesStreamTarget(profile.grade, profile.stream || student?.stream, u.targetStream, u.targetStreams);
+    return boardOk && gradeOk && streamOk;
   });
   const pendingPdfCount = myHomework.filter((hw) =>
     hw.submissionType === "HOME_PDF_REQUIRED" && !submissions.some((s) => s.homeworkId === hw.id)
@@ -43,12 +55,50 @@ export function renderStudentView(state) {
   const submittedQuizIds = new Set((state.quizAttempts || []).filter((a) => a.status === "SUBMITTED").map((a) => a.quizId));
   const openQuizCount = (state.lectureQuizzes || []).filter((q) => quizMatchesStudent(q, profile, student) && isQuizOpen(q) && !submittedQuizIds.has(q.id)).length;
 
+  const sHubHeader = (title, sub = "") => `
+    <div class="hub-section-header">
+      <div class="hub-section-title">${esc(title)}</div>
+      ${sub ? `<div class="hub-section-sub">${esc(sub)}</div>` : ""}
+    </div>`;
+  const sHubRow = ({ icon, title, sub, badge = 0, highlight = false, attrs = "" }) => `
+    <button type="button" class="hub-row ${highlight ? "highlight" : ""}" ${attrs}>
+      <span class="hub-row-icon">${icon}</span>
+      <span class="hub-row-body">
+        <span class="hub-row-title">${esc(title)}</span>
+        <span class="hub-row-sub">${esc(sub)}</span>
+      </span>
+      ${badge > 0 ? `<span class="hub-row-badge">${badge}</span>` : ""}
+      <span class="hub-row-chevron">›</span>
+    </button>`;
+  const sBackBar = (parentTab, parentLabel, title) => `
+    <div class="hub-back-bar">
+      <button type="button" class="hub-back-btn" data-nav="${esc(parentTab)}">← ${esc(parentLabel)}</button>
+      <span class="hub-back-title">${esc(title)}</span>
+    </div>`;
+
   let body = "";
+  let sBackPrefix = "";
+  if (tab === "ATTENDANCE") sBackPrefix = sBackBar("LEARN", "Learn", "Attendance History");
+  else if (tab === "STUDY") sBackPrefix = sBackBar("LEARN", "Learn", "Homework & Results");
+  else if (tab === "ONLINE_TESTS") sBackPrefix = sBackBar("LEARN", "Learn", "Online Home Tests");
+  else if (tab === "CHECKED_PAPERS") sBackPrefix = sBackBar("LEARN", "Learn", "Checked Papers & Practice");
+  else if (tab === "TIMETABLE") sBackPrefix = sBackBar("LEARN", "Learn", "Class Timetable");
+  else if (tab === "PERFORMANCE") sBackPrefix = sBackBar("LEARN", "Learn", "Performance Graphs");
+  else if (tab === "LEAVE") sBackPrefix = sBackBar("MORE", "More", "Leave Requests");
+  else if (tab === "FEES") sBackPrefix = sBackBar("MORE", "More", "Fees & Payments");
+  else if (tab === "ALERTS") sBackPrefix = sBackBar("MORE", "More", "Updates & Profile");
+
+  const openOnlineTestCount = (state.onlineTests || []).filter((t) =>
+    t.status === "ACTIVE" && recordMatchesStudent(t, profile, student) &&
+    !(state.onlineTestSubmissions || []).some((s) => s.testId === t.id) &&
+    (!t.dueAt || tsMillis(t.dueAt) > Date.now())
+  ).length;
+  const pendingPracticeCount = (state.checkedPapers || []).filter((p) =>
+    ["PENDING", "NEEDS_RETRY", "OVERDUE"].includes(p.practiceStatus)
+  ).length;
+
   if (tab === "HOME") {
-    const latest = updates[0];
-    const recentHw = myHomework.slice(0, 3);
-    const recentRes = results.slice(0, 3);
-    const branchInfo = BRANCHES[profile.branch] || BRANCHES.GGC;
+    const latestTwo = myUpdates.slice(0, 2);
     body = `
       <div class="hero-card">
         <div class="hero-top-row">
@@ -63,7 +113,7 @@ export function renderStudentView(state) {
             <div class="hero-title">Hello, ${esc((profile.displayName || "Student").split(" ")[0])}</div>
             <div class="hero-subtitle">${profile.rollNumber ? `Roll #${esc(profile.rollNumber)} • ` : ""}${esc(branchLabel(profile.branch, false))}</div>
           </div>
-          ${renderDonutSvg(attPct, 72)}
+          ${renderDonutSvg(attPct, 64)}
         </div>
       </div>
 
@@ -76,143 +126,107 @@ export function renderStudentView(state) {
           <button class="btn btn-sm" data-act="req-notif">Enable Alerts</button>
         </div>` : ""}
 
-      <h3 class="section-heading">Quick Actions</h3>
-      <div class="grid-2">
-        <button class="tool-tile primary" data-act="open-ask-teacher">
-          <span class="tool-tile-icon">💬</span>
-          <div>
-            <div class="tool-tile-title">Ask a Teacher</div>
-            <div class="tool-tile-sub">${unread > 0 ? `${unread} new reply` : pendingDoubts > 0 ? `${pendingDoubts} pending` : "Photo, PDF or video"}</div>
-          </div>
-        </button>
-        <button class="tool-tile" data-nav="STUDY">
-          <span class="tool-tile-icon">📄</span>
-          <div>
-            <div class="tool-tile-title">Homework PDFs</div>
-            <div class="tool-tile-sub">${pendingPdfCount > 0 ? `${pendingPdfCount} due now` : `${myHomework.length} assigned`}</div>
-          </div>
-        </button>
-        <button class="tool-tile" data-nav="FEES">
-          <span class="tool-tile-icon">💳</span>
-          <div>
-            <div class="tool-tile-title">Pay Fees</div>
-            <div class="tool-tile-sub">${pendingFee > 0 ? `Due ${esc(formatInr(pendingFee))}` : "All dues clear"}</div>
-          </div>
-        </button>
-        <button class="tool-tile" data-nav="STUDY" data-sub="RESULTS">
-          <span class="tool-tile-icon">📈</span>
-          <div>
-            <div class="tool-tile-title">My Results</div>
-            <div class="tool-tile-sub">${results.length > 0 ? `Avg ${avgScore}%` : "View report card"}</div>
-          </div>
-        </button>
-      </div>
-      <button class="card row-between wrap" style="margin-top:10px;width:100%;text-align:left;cursor:pointer;border-color:${openQuizCount > 0 ? "var(--accent)" : "var(--border)"}" data-act="open-lecture-quizzes">
-        <div class="row" style="gap:12px">
-          <span class="tool-tile-icon">⏱️</span>
-          <div>
-            <div style="font-weight:700">Lecture Quizzes</div>
-            <div class="subtle">${openQuizCount > 0 ? `${openQuizCount} timed quiz${openQuizCount === 1 ? "" : "zes"} waiting • Leave-app lock` : "Timed end-of-lecture exit checks"}</div>
-          </div>
-        </div>
-        <span class="badge ${openQuizCount > 0 ? "badge-success" : "badge-info"}">${openQuizCount > 0 ? `${openQuizCount} LIVE` : "OPEN"}</span>
-      </button>
-
-      <h3 class="section-heading">Your Snapshot</h3>
-      <div class="kpi-grid-4">
+      <div class="grid-3">
         <div class="card clickable" data-nav="ATTENDANCE">
           <div class="kpi-label"><span class="kpi-dot" style="background:var(--success)"></span>Attendance</div>
-          <div class="kpi-value">${attPct}%</div>
-          <div class="subtle">${Number(student?.attendancePresent) || 0} / ${Number(student?.attendanceTotal) || 0} classes</div>
+          <div class="kpi-value">${(Number(student?.attendanceTotal) || 0) === 0 ? "—" : `${attPct}%`}</div>
+          <div class="subtle">${Number(student?.attendancePresent) || 0}/${Number(student?.attendanceTotal) || 0}</div>
         </div>
         <div class="card clickable" data-nav="STUDY" data-sub="RESULTS">
           <div class="kpi-label"><span class="kpi-dot" style="background:var(--info)"></span>Avg Score</div>
           <div class="kpi-value">${results.length ? `${avgScore}%` : "—"}</div>
-          <div class="subtle">${results.length} test(s) graded</div>
+          <div class="subtle">${results.length} test(s)</div>
         </div>
         <div class="card clickable" data-nav="FEES">
-          <div class="kpi-label"><span class="kpi-dot" style="background:${pendingFee > 0 ? "var(--danger)" : "var(--success)"}"></span>Fee Balance</div>
+          <div class="kpi-label"><span class="kpi-dot" style="background:${pendingFee > 0 ? "var(--warning)" : "var(--success)"}"></span>Fee Due</div>
           <div class="kpi-value">${esc(formatInr(pendingFee))}</div>
-          <div class="subtle">${pendingFee > 0 ? (razorpayPublic?.webAppUrl ? "Pay online now" : "Balance due") : "All cleared"}</div>
-        </div>
-        <div class="card clickable" data-act="open-ask-teacher">
-          <div class="kpi-label"><span class="kpi-dot" style="background:var(--accent)"></span>Doubts</div>
-          <div class="kpi-value">${solvedDoubts + pendingDoubts}</div>
-          <div class="subtle">${pendingDoubts} pending • ${solvedDoubts} solved</div>
+          <div class="subtle">${pendingFee > 0 ? "Pending" : "Clear"}</div>
         </div>
       </div>
 
-      <div class="desktop-split">
-        <div class="card clickable col" data-nav="STUDY">
-          <div class="row-between">
-            <strong style="font-family:var(--font-display);font-size:15px">Recent Homework</strong>
-            <span class="subtle" style="color:var(--accent);font-weight:700">View all</span>
-          </div>
-          ${recentHw.length === 0 ? `<div class="subtle">No homework posted for your batch yet. New worksheets will appear here.</div>` :
-            recentHw.map((hw) => {
-              const mySub = submissions.find((s) => s.homeworkId === hw.id);
-              return `
-                <div class="list-row">
-                  <div class="flex-1" style="min-width:0">
-                    <div class="truncate" style="font-weight:600">${esc(hw.title)}</div>
-                    <div class="subtle truncate">${esc(hw.subject)}${hw.dueDate ? ` • Due ${esc(formatDisplayDate(hw.dueDate))}` : ""}</div>
-                  </div>
-                  <span class="pill ${mySub ? "pill-success" : "pill-info"}">${mySub ? "Submitted" : hw.submissionType === "HOME_PDF_REQUIRED" ? "PDF Due" : "Active"}</span>
-                </div>`;
-            }).join("")}
-        </div>
-
-        <div class="card clickable col" data-nav="STUDY" data-sub="RESULTS">
-          <div class="row-between">
-            <strong style="font-family:var(--font-display);font-size:15px">Test Progress</strong>
-            <span class="subtle" style="color:var(--accent);font-weight:700">Report Card</span>
-          </div>
-          ${recentRes.length === 0 ? `<div class="subtle">Graded test marks and your progress chart will appear here once published.</div>` : `
-            ${results.length >= 2 ? renderLineChartSvg(results.slice(-6).map((r) => ({
-              label: r.subject || r.testTitle,
-              score: Number(r.maxMarks) > 0 ? (Number(r.marksObtained) / Number(r.maxMarks)) * 100 : 0
-            }))) : ""}
-            ${recentRes.map((r) => {
-              const pct = Number(r.maxMarks) > 0 ? Math.round((Number(r.marksObtained) / Number(r.maxMarks)) * 100) : 0;
-              return `
-                <div class="list-row">
-                  <div class="flex-1" style="min-width:0">
-                    <div class="truncate" style="font-weight:600">${esc(r.testTitle || r.subject)}</div>
-                    <div class="subtle truncate">${esc(r.subject)} • ${esc(formatDisplayDate(r.examDate || r.testDate))}</div>
-                  </div>
-                  <span class="pill ${pct >= 75 ? "pill-success" : "pill-info"}">${pct}%</span>
-                </div>`;
-            }).join("")}`}
-        </div>
+      ${sHubHeader("Upcoming Deadlines", "Homework PDFs & timed lecture quizzes")}
+      <div class="hub-list">
+        ${pendingPdfCount === 0 && openQuizCount === 0
+          ? `<div class="card row-between"><span class="subtle">You're all caught up right now.</span><span class="pill pill-success">Clear</span></div>`
+          : `
+            ${pendingPdfCount > 0 ? sHubRow({ icon: "📄", title: "Homework PDFs Due", sub: `${pendingPdfCount} assignment(s) awaiting upload`, badge: pendingPdfCount, highlight: true, attrs: `data-nav="STUDY"` }) : ""}
+            ${openQuizCount > 0 ? sHubRow({ icon: "⏱️", title: "Lecture Quizzes Open", sub: `${openQuizCount} timed quiz(zes) ready to attempt`, badge: openQuizCount, highlight: true, attrs: `data-act="open-lecture-quizzes"` }) : ""}
+          `}
       </div>
 
-      <div class="desktop-split">
-        ${latest ? `
-          <div class="card clickable" data-nav="ALERTS">
-            <div class="row-between">
-              <span class="pill pill-accent">${esc(latest.category || "NOTICE")}</span>
-              <span class="subtle">${esc(formatTimestamp(latest.createdAt))}</span>
-            </div>
-            <div style="font-family:var(--font-display);font-weight:700;margin-top:6px">${esc(latest.title)}</div>
-            <div class="muted" style="margin-top:2px;font-size:13px">${esc(latest.message)}</div>
-          </div>` : `
-          <div class="card clickable row-between" data-nav="ALERTS">
-            <div class="col">
-              <span class="mono-label muted">NOTICEBOARD</span>
-              <span class="subtle">You're all caught up on exam announcements.</span>
-            </div>
-            <span class="subtle" style="color:var(--accent);font-weight:700">Alerts →</span>
-          </div>`}
-
-        <div class="card clickable row" data-nav="ALERTS">
-          <div class="tool-tile-icon" style="flex-shrink:0">📞</div>
-          <div class="flex-1">
-            <strong>${esc(branchLabel(profile.branch, false))} Helpdesk</strong>
-            <div class="subtle">${esc(branchInfo?.phone || "+91 94289 88464")} • Tap for profile & timings</div>
-          </div>
-        </div>
+      ${sHubHeader("Latest Alerts", "Recent announcements from the academy")}
+      <div class="hub-list">
+        ${latestTwo.length === 0
+          ? sHubRow({ icon: "📣", title: "No recent announcements", sub: "Tap to view alerts archive", attrs: `data-nav="ALERTS"` })
+          : latestTwo.map((u) => sHubRow({ icon: "📣", title: u.title || "Academy Update", sub: u.message || "", attrs: `data-nav="ALERTS"` })).join("")}
       </div>
     `;
+  } else if (tab === "LEARN") {
+    body = `
+      <div class="hero-card">
+        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>Study Workspace</span></div>
+        <div class="hero-title">Learn</div>
+        <div class="hero-subtitle">Homework, online tests, checked papers, timetable & quizzes</div>
+      </div>
+      ${sHubHeader("Daily Work", "Assignments, schedule & attendance")}
+      <div class="hub-list">
+        ${sHubRow({ icon: "📄", title: "Homework & PDFs", sub: pendingPdfCount > 0 ? `${pendingPdfCount} PDF upload(s) pending` : "View worksheets & submit PDFs", badge: pendingPdfCount, highlight: pendingPdfCount > 0, attrs: `data-nav="STUDY"` })}
+        ${sHubRow({ icon: "🗓️", title: "Class Timetable", sub: "Weekly Mon–Sun schedule (read-only)", attrs: `data-nav="TIMETABLE"` })}
+        ${sHubRow({ icon: "📅", title: "Attendance History", sub: `Current attendance: ${attPct}%`, attrs: `data-nav="ATTENDANCE"` })}
+      </div>
+      ${sHubHeader("Assessments & Progress", "Online tests, checked papers & graphs")}
+      <div class="hub-list">
+        ${sHubRow({ icon: "💻", title: "Online Home Tests", sub: openOnlineTestCount > 0 ? `${openOnlineTestCount} test(s) open to take` : "Remote timed tests from home", badge: openOnlineTestCount, highlight: openOnlineTestCount > 0, attrs: `data-nav="ONLINE_TESTS"` })}
+        ${sHubRow({ icon: "📝", title: "Checked Papers & Practice", sub: pendingPracticeCount > 0 ? `${pendingPracticeCount} practice set(s) pending` : "Marks, wrong Qs & practice PDFs", badge: pendingPracticeCount, highlight: pendingPracticeCount > 0, attrs: `data-nav="CHECKED_PAPERS"` })}
+        ${sHubRow({ icon: "⏱️", title: "Lecture Quizzes", sub: openQuizCount > 0 ? `${openQuizCount} timed quiz(zes) open` : "Timed exit checks", badge: openQuizCount, highlight: openQuizCount > 0, attrs: `data-act="open-lecture-quizzes"` })}
+        ${sHubRow({ icon: "📈", title: "Test Results", sub: results.length ? `Avg score ${avgScore}% across ${results.length} test(s)` : "View marks & feedback", attrs: `data-nav="STUDY" data-sub="RESULTS"` })}
+        ${sHubRow({ icon: "📊", title: "Performance Graphs", sub: "Score trend, subject bars & HW misses", attrs: `data-nav="PERFORMANCE"` })}
+      </div>
+    `;
+  } else if (tab === "DOUBTS") {
+    body = `
+      <div class="hero-card">
+        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>Doubt Resolution</span></div>
+        <div class="hero-title">Doubts</div>
+        <div class="hero-subtitle">Send your questions directly to academy faculty</div>
+      </div>
+      <div class="hub-list">
+        ${sHubRow({ icon: "💬", title: "Ask a Teacher", sub: unread > 0 ? `${unread} new solution(s) ready` : `${pendingDoubts} pending • ${solvedDoubts} solved`, badge: unread, highlight: unread > 0, attrs: `data-act="open-ask-teacher"` })}
+      </div>
+      ${renderAskAiWebNoticeCard()}
+      <div class="card">
+        <span class="mono-label" style="color:var(--accent)">PRIVACY PROTECTED</span>
+        <div class="subtle" style="margin-top:4px">Doubts are shared only with your assigned teachers. Video explanations expire automatically after 24 hours.</div>
+      </div>
+    `;
+  } else if (tab === "MORE") {
+    body = `
+      <div class="hero-card">
+        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>Student Account</span></div>
+        <div class="hero-title">${esc(profile.displayName || "Student")}</div>
+        <div class="hero-subtitle">${esc(batchDisplayLabel(profile.board, profile.grade, profile.stream, profile.branch))}</div>
+      </div>
+      ${sHubHeader("Account & Utilities", "Leave, fees, notices & preferences")}
+      <div class="hub-list">
+        ${sHubRow({ icon: "📆", title: "Leave Requests", sub: `${(state.leaveRequests || []).length} request(s) • Apply advance leave`, attrs: `data-nav="LEAVE"` })}
+        ${sHubRow({ icon: "💳", title: "Fees & Online Payment", sub: pendingFee > 0 ? `Due ${formatInr(pendingFee)}` : "All tuition dues cleared", highlight: pendingFee > 0, attrs: `data-nav="FEES"` })}
+        ${sHubRow({ icon: "🔔", title: "Exam Updates & Alerts", sub: "Official circulars & reminders", attrs: `data-nav="ALERTS"` })}
+        ${sHubRow({ icon: "👤", title: "My Profile & Alert Preferences", sub: "Edit student details & notifications", attrs: `data-nav="ALERTS"` })}
+        ${sHubRow({ icon: state.dark ? "☀️" : "🌙", title: state.dark ? "Switch to Light Mode" : "Switch to Dark Mode", sub: state.dark ? "Dark Glass theme active" : "Light Glass theme active", attrs: `data-act="toggle-theme"` })}
+        ${sHubRow({ icon: "ℹ️", title: "About Academy", sub: "Branches, contact info & version", attrs: `data-act="open-about"` })}
+        ${sHubRow({ icon: "↪", title: "Sign Out", sub: "Exit this portal session", attrs: `data-act="sign-out"` })}
+      </div>
+    `;
+  } else if (tab === "ONLINE_TESTS") {
+    body = renderOnlineTestsScreen(state);
+  } else if (tab === "CHECKED_PAPERS") {
+    body = renderCheckedPapersScreen(state, false);
+  } else if (tab === "TIMETABLE") {
+    body = renderTimetableScreen(state, profile, student, "Class Timetable");
+  } else if (tab === "PERFORMANCE") {
+    body = renderPerformanceScreen(state, profile, student);
+  } else if (tab === "LEAVE") {
+    body = renderStudentLeaveScreen(state, profile.displayName || "Student");
   } else if (tab === "ATTENDANCE") {
     const present = Number(student?.attendancePresent) || 0;
     const total = Number(student?.attendanceTotal) || 0;
@@ -406,8 +420,8 @@ export function renderStudentView(state) {
             <strong>${esc(a.title)}</strong>
             <span class="muted" style="font-size:13px">${esc(a.message)}</span>
           </div>`).join("")}
-        ${updates.length === 0 && pushAlerts.length === 0 ? `<div class="card empty-state"><div class="empty-icon">🔔</div><strong>All caught up</strong><div class="subtle">Exam updates and reminders appear here.</div></div>` :
-          updates.map((u) => `
+        ${myUpdates.length === 0 && pushAlerts.length === 0 ? `<div class="card empty-state"><div class="empty-icon">🔔</div><strong>All caught up</strong><div class="subtle">Exam updates and reminders appear here.</div></div>` :
+          myUpdates.map((u) => `
             <div class="card col">
               <div class="row-between"><span class="pill ${u.important ? "pill-danger" : "pill-info"}">${esc(u.category || "NOTICE")}</span><span class="subtle">${esc(formatTimestamp(u.createdAt))}</span></div>
               <strong>${esc(u.title)}</strong>
@@ -446,7 +460,7 @@ export function renderStudentView(state) {
     `;
   }
 
-  return body;
+  return sBackPrefix + body;
 }
 
 function renderAskTeacherScreen(state) {
@@ -532,10 +546,9 @@ function renderAskTeacherScreen(state) {
 
 export function studentDockItems(unreadCount) {
   return [
-    { id: "HOME", label: "Home", icon: "🏠", badge: 0, section: "MAIN" },
-    { id: "ATTENDANCE", label: "Attend", icon: "📅", badge: 0, section: "ACADEMICS" },
-    { id: "STUDY", label: "Study", icon: "📚", badge: 0, section: "ACADEMICS" },
-    { id: "FEES", label: "Fees", icon: "💳", badge: 0, section: "FINANCE" },
-    { id: "ALERTS", label: "Alerts", icon: "🔔", badge: unreadCount, section: "UPDATES" }
+    { id: "HOME", label: "Home", icon: "🏠", badge: 0, section: "MAIN", tag: "nav_tab_home" },
+    { id: "LEARN", label: "Learn", icon: "📚", badge: 0, section: "MAIN", tag: "nav_tab_learn" },
+    { id: "DOUBTS", label: "Doubts", icon: "💬", badge: unreadCount, section: "MAIN", tag: "nav_tab_doubts" },
+    { id: "MORE", label: "More", icon: "☰", badge: 0, section: "SETTINGS", tag: "nav_tab_more" }
   ];
 }

@@ -1,13 +1,12 @@
 // Firebase Web App configuration for MIT Sir's Anadkat Academy (iOS / Web PWA).
-// Register a Web App in Firebase Console → Project Settings → Your apps → Add app (</>)
-// inside project "gen-lang-client-0151247578", then paste apiKey and appId below.
+// Registered under Firebase project "gen-lang-client-0151247578".
 export const FIREBASE_CONFIG = {
   apiKey: "AIzaSyDe993WyJ6GRFpABuxJPZ29UlP4HBHVZAk",
   authDomain: "gen-lang-client-0151247578.firebaseapp.com",
   projectId: "gen-lang-client-0151247578",
   storageBucket: "gen-lang-client-0151247578.firebasestorage.app",
   messagingSenderId: "342571869454",
-  appId: "REPLACE_WITH_FIREBASE_WEB_APP_ID"
+  appId: "1:342571869454:web:7fd8fa90145af81e34a35f"
 };
 
 // Named Firestore database shared with the Android app

@@ -44,10 +44,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,24 +98,32 @@ fun AcademyHeroBanner(
     val isDark = LocalThemeController.current.isDark
     val bgBrush = if (isDark) {
         Brush.linearGradient(
-            colors = listOf(AcademyNavyDeep, AcademyNavy, AcademyNavyElevated),
+            colors = listOf(
+                AcademyNavyDeep.copy(alpha = 0.84f),
+                AcademyNavy.copy(alpha = 0.80f),
+                AcademyNavyElevated.copy(alpha = 0.84f)
+            ),
             start = Offset(0f, 0f),
             end = Offset(1200f, 500f)
         )
     } else {
         Brush.linearGradient(
-            colors = listOf(ScholarSurfaceWhite, ScholarSurfaceWhite, AcademicAmberSoft),
+            colors = listOf(
+                ScholarSurfaceWhite.copy(alpha = 0.86f),
+                ScholarSurfaceWhite.copy(alpha = 0.80f),
+                AcademicAmberSoft.copy(alpha = 0.78f)
+            ),
             start = Offset(0f, 0f),
             end = Offset(1200f, 500f)
         )
     }
-    val cardBorderColor = if (isDark) Color.White.copy(alpha = 0.09f) else AcademyTheme.semantic.cardBorder
-    val dotColor = if (isDark) Color.White.copy(alpha = 0.06f) else AcademyNavy.copy(alpha = 0.06f)
-    val eyebrowBg = if (isDark) Color.White.copy(alpha = 0.08f) else AcademicAmberSoft
-    val eyebrowBorder = if (isDark) Color.White.copy(alpha = 0.12f) else AcademicAmberBright.copy(alpha = 0.45f)
+    val cardBorderColor = AcademyGlassTokens.borderColor(isDark, isElevated = true)
+    val dotColor = if (isDark) Color.White.copy(alpha = 0.055f) else AcademyNavy.copy(alpha = 0.05f)
+    val eyebrowBg = if (isDark) Color.White.copy(alpha = 0.08f) else AcademicAmberSoft.copy(alpha = 0.88f)
+    val eyebrowBorder = if (isDark) Color.White.copy(alpha = 0.14f) else AcademicAmberBright.copy(alpha = 0.45f)
     val eyebrowTextColor = if (isDark) AcademicAmberBright else AcademicAmberDark
     val titleColor = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
-    val subtitleColor = if (isDark) Color.White.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val subtitleColor = if (isDark) Color.White.copy(alpha = 0.74f) else MaterialTheme.colorScheme.onSurfaceVariant
 
     Box(
         modifier = modifier
@@ -245,7 +255,7 @@ fun AcademyHeroBanner(
 }
 
 /**
- * Hairline Bento Card with subtle depth and smooth spring size transitions.
+ * Hairline Bento Card with subtle Liquid Glass translucency and smooth spring size transitions.
  */
 @Composable
 fun AcademyCard(
@@ -253,16 +263,20 @@ fun AcademyCard(
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    val cardModifier = (if (onClick != null) modifier.clickable(onClick = onClick) else modifier)
+    val cardModifier = modifier
+        .academyGlassSurface(
+            isElevated = false,
+            cornerRadius = 20.dp,
+            showShadow = true
+        )
+        .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
         .animateContentSize(animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
-    Card(
-        modifier = cardModifier,
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, AcademyTheme.semantic.cardBorder),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        content()
+    Box(modifier = cardModifier) {
+        CompositionLocalProvider(
+            LocalContentColor provides MaterialTheme.colorScheme.onSurface
+        ) {
+            content()
+        }
     }
 }
 
@@ -440,7 +454,8 @@ data class BarChartDatum(
     val label: String,
     val value: Float,
     val maxValue: Float = 100f,
-    val color: Color
+    val color: Color,
+    val displayValue: String? = null
 )
 
 @Composable
@@ -516,7 +531,7 @@ fun BarComparisonChart(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "${item.value.toInt()}%",
+                        text = item.displayValue ?: "${item.value.toInt()}%",
                         style = MaterialTheme.typography.labelSmall.copy(
                             color = MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.Bold
@@ -836,9 +851,7 @@ fun AcademyFloatingDock(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalThemeController.current.isDark
-    val dockBg = if (isDark) AcademyNavy.copy(alpha = 0.96f) else ScholarSurfaceWhite.copy(alpha = 0.96f)
-    val dockBorder = if (isDark) Color.White.copy(alpha = 0.1f) else AcademyTheme.semantic.cardBorder
-    val inactiveContent = if (isDark) Color.White.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val inactiveContent = if (isDark) Color.White.copy(alpha = 0.74f) else MaterialTheme.colorScheme.onSurfaceVariant
     val dotBorder = if (isDark) AcademyNavyDeep else ScholarSurfaceWhite
 
     Box(
@@ -848,11 +861,11 @@ fun AcademyFloatingDock(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
-        Surface(
-            shape = RoundedCornerShape(30.dp),
-            color = dockBg,
-            border = BorderStroke(1.dp, dockBorder),
-            shadowElevation = if (isDark) 14.dp else 8.dp
+        AcademyGlassCard(
+            isElevated = true,
+            cornerRadius = 30.dp,
+            enableBlurBacking = true,
+            modifier = Modifier.testTag("glass_bottom_dock")
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
@@ -957,18 +970,16 @@ fun AcademyModernRail(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalThemeController.current.isDark
-    val railBg = if (isDark) AcademyNavy else ScholarSurfaceWhite
-    val railBorder = if (isDark) Color.White.copy(alpha = 0.09f) else AcademyTheme.semantic.cardBorder
-    val inactiveTint = if (isDark) Color.White.copy(alpha = 0.72f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val inactiveTint = if (isDark) Color.White.copy(alpha = 0.74f) else MaterialTheme.colorScheme.onSurfaceVariant
 
-    Surface(
+    AcademyGlassCard(
+        isElevated = true,
+        cornerRadius = 26.dp,
+        enableBlurBacking = true,
         modifier = modifier
             .fillMaxHeight()
-            .padding(start = 10.dp, top = 12.dp, bottom = 12.dp),
-        shape = RoundedCornerShape(26.dp),
-        color = railBg,
-        border = BorderStroke(1.dp, railBorder),
-        shadowElevation = if (isDark) 8.dp else 4.dp
+            .padding(start = 10.dp, top = 12.dp, bottom = 12.dp)
+            .testTag("glass_nav_rail")
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 14.dp),

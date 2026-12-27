@@ -75,6 +75,17 @@ service cloud.firestore {
       return stream in ['FOUNDATION', 'SCIENCE', 'COMMERCE', 'HUMANITIES'];
     }
 
+    function isValidTargetStream(stream) {
+      return stream in ['ALL', 'FOUNDATION', 'SCIENCE', 'COMMERCE', 'HUMANITIES'];
+    }
+
+    function isValidTargetStreams(data) {
+      return !('targetStreams' in data) || (
+        data.targetStreams is list &&
+        data.targetStreams.size() <= 4
+      );
+    }
+
     function isValidBranch(branch) {
       return branch in ['GGC', 'GOTA', 'NEW_RANIP'];
     }
@@ -89,9 +100,17 @@ service cloud.firestore {
 
     // --- Validation Blueprints ---
 
+    function isParentOfStudentOwner(ownerUid) {
+      return isSignedIn() && ownerUid is string && ownerUid.size() >= 1 &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'PARENT' &&
+        ('linkedStudentOwnerUids' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) &&
+        ownerUid in get(/databases/$(database)/documents/users/$(request.auth.uid)).data.linkedStudentOwnerUids;
+    }
+
     function isValidUserProfile(data) {
       return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
-        data.role in ['TEACHER', 'STUDENT'] &&
+        data.role in ['TEACHER', 'STUDENT', 'PARENT'] &&
         data.roleStatus in ['APPROVED', 'PENDING', 'REJECTED'] &&
         data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
         isValidOptionalString(data, 'email', 150) &&
@@ -104,12 +123,19 @@ service cloud.firestore {
         (!( 'branch' in data ) || isValidBranch(data.branch)) &&
         isValidOptionalString(data, 'rollNumber', 30) &&
         isValidOptionalString(data, 'subjects', 200) &&
+        isValidOptionalString(data, 'childHint', 200) &&
+        (!( 'linkedStudentIds' in data ) || (data.linkedStudentIds is list && data.linkedStudentIds.size() <= 10)) &&
+        (!( 'linkedStudentOwnerUids' in data ) || (data.linkedStudentOwnerUids is list && data.linkedStudentOwnerUids.size() <= 10)) &&
         data.profileComplete is bool &&
         data.alertsEnabled is bool &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt) &&
         (
           data.role == 'TEACHER' ||
+          (
+            data.role == 'PARENT' &&
+            data.parentPhone is string && data.parentPhone.size() >= 10
+          ) ||
           (
             data.studentPhone is string && data.studentPhone.size() >= 10 &&
             data.parentPhone is string && data.parentPhone.size() >= 10 &&
@@ -144,6 +170,8 @@ service cloud.firestore {
         data.studentPhone is string && data.studentPhone.size() >= 10 && data.studentPhone.size() <= 20 &&
         isValidOptionalString(data, 'parentName', 100) &&
         data.parentPhone is string && data.parentPhone.size() >= 10 && data.parentPhone.size() <= 20 &&
+        isValidOptionalString(data, 'parentOwnerUid', 128) &&
+        isValidOptionalString(data, 'parentEmail', 150) &&
         data.address is string && data.address.size() >= 10 && data.address.size() <= 400 &&
         data.totalAnnualFee is int && data.totalAnnualFee >= 0 && data.totalAnnualFee <= 5000000 &&
         data.paidFee is int && data.paidFee >= 0 && data.paidFee <= 5000000 &&
@@ -188,7 +216,8 @@ service cloud.firestore {
         isValidOptionalString(data, 'batchId', 128) &&
         isValidBoard(data.board) &&
         data.grade is int && data.grade >= 6 && data.grade <= 12 &&
-        isValidStream(data.stream) &&
+        isValidTargetStream(data.stream) &&
+        isValidTargetStreams(data) &&
         data.dueDate is string && data.dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
         data.submissionType in ['HOME_PDF_REQUIRED', 'OPTIONAL_PDF', 'NOTEBOOK_ONLY'] &&
         isValidOptionalString(data, 'attachmentName', 150) &&
@@ -256,7 +285,8 @@ service cloud.firestore {
         data.category in ['EXAM_SCHEDULE', 'RESULT_PUBLISHED', 'TIMETABLE_CHANGE', 'HOMEWORK_POSTED', 'GENERAL'] &&
         data.targetBoard in ['ALL', 'ICSE_ISC', 'CBSE', 'GSEB', 'IB'] &&
         data.targetGrade is int && (data.targetGrade == 0 || (data.targetGrade >= 6 && data.targetGrade <= 12)) &&
-        data.targetStream in ['ALL', 'FOUNDATION', 'SCIENCE', 'COMMERCE', 'HUMANITIES'] &&
+        isValidTargetStream(data.targetStream) &&
+        isValidTargetStreams(data) &&
         isValidOptionalString(data, 'batchId', 128) &&
         isValidOptionalString(data, 'examDate', 20) &&
         data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
@@ -268,7 +298,7 @@ service cloud.firestore {
     function isValidNotificationToken(data) {
       return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
         data.token is string && data.token.size() >= 16 && data.token.size() <= 4096 &&
-        (!( 'role' in data ) || data.role in ['TEACHER', 'STUDENT']) &&
+        (!( 'role' in data ) || data.role in ['TEACHER', 'STUDENT', 'PARENT']) &&
         (!( 'branch' in data ) || isValidBranch(data.branch)) &&
         (!( 'board' in data ) || isValidBoard(data.board)) &&
         (!( 'grade' in data ) || (data.grade is int && data.grade >= 6 && data.grade <= 12)) &&
@@ -285,9 +315,15 @@ service cloud.firestore {
         data.targetScope in ['STUDENT', 'BRANCH_BATCH', 'ALL'] &&
         isValidOptionalString(data, 'targetStudentOwnerUid', 128) &&
         isValidOptionalString(data, 'targetStudentId', 128) &&
+        isValidOptionalString(data, 'targetParentUid', 128) &&
+        isValidOptionalString(data, 'parentPhone', 20) &&
+        isValidOptionalString(data, 'dispatchChannel', 40) &&
+        isValidOptionalString(data, 'gatewayStatus', 40) &&
         (!( 'targetBranch' in data ) || data.targetBranch in ['ALL', 'GGC', 'GOTA', 'NEW_RANIP']) &&
         (!( 'targetBoard' in data ) || data.targetBoard in ['ALL', 'ICSE_ISC', 'CBSE', 'GSEB', 'IB']) &&
         (!( 'targetGrade' in data ) || (data.targetGrade is int && (data.targetGrade == 0 || (data.targetGrade >= 6 && data.targetGrade <= 12)))) &&
+        (!( 'targetStream' in data ) || isValidTargetStream(data.targetStream)) &&
+        isValidTargetStreams(data) &&
         isValidOptionalString(data, 'targetTopic', 128) &&
         data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
         data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100 &&
@@ -400,11 +436,12 @@ service cloud.firestore {
         request.auth.uid == userId &&
         incoming().uid == request.auth.uid &&
         incoming().keys().hasAll(['uid', 'role', 'roleStatus', 'displayName', 'profileComplete', 'alertsEnabled', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['uid', 'role', 'roleStatus', 'displayName', 'email', 'studentPhone', 'parentPhone', 'address', 'board', 'grade', 'stream', 'branch', 'rollNumber', 'subjects', 'profileComplete', 'alertsEnabled', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'role', 'roleStatus', 'displayName', 'email', 'studentPhone', 'parentPhone', 'address', 'board', 'grade', 'stream', 'branch', 'rollNumber', 'subjects', 'childHint', 'linkedStudentIds', 'linkedStudentOwnerUids', 'profileComplete', 'alertsEnabled', 'createdAt', 'updatedAt']) &&
         isValidUserProfile(incoming()) &&
         (
-          (incoming().role == 'STUDENT' && incoming().roleStatus == 'APPROVED') ||
-          (incoming().role == 'TEACHER' && (isMainAdmin() || incoming().roleStatus == 'PENDING'))
+          (incoming().role == 'STUDENT' && incoming().roleStatus == 'APPROVED' && !('linkedStudentIds' in incoming()) && !('linkedStudentOwnerUids' in incoming())) ||
+          (incoming().role == 'PARENT' && incoming().roleStatus == 'APPROVED' && (!('linkedStudentIds' in incoming()) || incoming().linkedStudentIds.size() == 0) && (!('linkedStudentOwnerUids' in incoming()) || incoming().linkedStudentOwnerUids.size() == 0)) ||
+          (incoming().role == 'TEACHER' && (isMainAdmin() || incoming().roleStatus == 'PENDING') && !('linkedStudentIds' in incoming()) && !('linkedStudentOwnerUids' in incoming()))
         );
 
       allow update: if isSignedIn() &&
@@ -417,12 +454,17 @@ service cloud.firestore {
           (
             request.auth.uid == userId &&
             incoming().roleStatus == existing().roleStatus &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'studentPhone', 'parentPhone', 'address', 'board', 'grade', 'stream', 'branch', 'rollNumber', 'subjects', 'profileComplete', 'alertsEnabled', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'studentPhone', 'parentPhone', 'address', 'board', 'grade', 'stream', 'branch', 'rollNumber', 'subjects', 'childHint', 'profileComplete', 'alertsEnabled', 'updatedAt'])
           ) ||
           (
             isMainAdmin() &&
             existing().role == 'TEACHER' &&
             incoming().diff(existing()).affectedKeys().hasOnly(['roleStatus', 'updatedAt'])
+          ) ||
+          (
+            isMainAdmin() &&
+            existing().role == 'PARENT' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['linkedStudentIds', 'linkedStudentOwnerUids', 'updatedAt'])
           )
         );
 
@@ -473,20 +515,27 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(studentId) && (
         studentId == request.auth.uid ||
         (resource != null && resource.data.ownerUid == request.auth.uid) ||
+        (resource != null && 'parentOwnerUid' in resource.data && resource.data.parentOwnerUid == request.auth.uid) ||
         isTeacher()
       );
-      allow list: if isSignedIn() && (resource.data.ownerUid == request.auth.uid || isTeacher());
+      allow list: if isSignedIn() && (
+        resource.data.ownerUid == request.auth.uid ||
+        ('parentOwnerUid' in resource.data && resource.data.parentOwnerUid == request.auth.uid) ||
+        isTeacher()
+      );
 
       allow create: if isSignedIn() &&
         isValidId(studentId) &&
         incoming().keys().hasAll(['ownerUid', 'fullName', 'board', 'grade', 'stream', 'studentPhone', 'parentPhone', 'address', 'totalAnnualFee', 'paidFee', 'feeStatus', 'attendancePresent', 'attendanceTotal', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['ownerUid', 'fullName', 'rollNumber', 'board', 'grade', 'stream', 'branch', 'batchId', 'studentPhone', 'parentName', 'parentPhone', 'address', 'totalAnnualFee', 'paidFee', 'feeStatus', 'attendancePresent', 'attendanceTotal', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['ownerUid', 'fullName', 'rollNumber', 'board', 'grade', 'stream', 'branch', 'batchId', 'studentPhone', 'parentName', 'parentPhone', 'parentOwnerUid', 'parentEmail', 'address', 'totalAnnualFee', 'paidFee', 'feeStatus', 'attendancePresent', 'attendanceTotal', 'createdAt', 'updatedAt']) &&
         isValidStudent(incoming()) &&
         (
           isMainAdmin() ||
           (
             studentId == request.auth.uid &&
             incoming().ownerUid == request.auth.uid &&
+            !('parentOwnerUid' in incoming()) &&
+            !('parentEmail' in incoming()) &&
             incoming().totalAnnualFee == 0 &&
             incoming().paidFee == 0 &&
             incoming().feeStatus == 'PENDING' &&
@@ -503,7 +552,7 @@ service cloud.firestore {
         (
           (
             isMainAdmin() &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'rollNumber', 'board', 'grade', 'stream', 'branch', 'batchId', 'studentPhone', 'parentName', 'parentPhone', 'address', 'totalAnnualFee', 'paidFee', 'feeStatus', 'attendancePresent', 'attendanceTotal', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'rollNumber', 'board', 'grade', 'stream', 'branch', 'batchId', 'studentPhone', 'parentName', 'parentPhone', 'parentOwnerUid', 'parentEmail', 'address', 'totalAnnualFee', 'paidFee', 'feeStatus', 'attendancePresent', 'attendanceTotal', 'updatedAt'])
           ) ||
           (
             isTeacher() &&
@@ -519,8 +568,16 @@ service cloud.firestore {
     }
 
     match /attendance/{recordId} {
-      allow get: if isSignedIn() && isValidId(recordId) && ((resource != null && resource.data.studentOwnerUid == request.auth.uid) || isTeacher());
-      allow list: if isSignedIn() && (resource.data.studentOwnerUid == request.auth.uid || isTeacher());
+      allow get: if isSignedIn() && isValidId(recordId) && (
+        (resource != null && resource.data.studentOwnerUid == request.auth.uid) ||
+        (resource != null && isParentOfStudentOwner(resource.data.studentOwnerUid)) ||
+        isTeacher()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.studentOwnerUid == request.auth.uid ||
+        isParentOfStudentOwner(resource.data.studentOwnerUid) ||
+        isTeacher()
+      );
       allow create: if isTeacher() &&
         isValidId(recordId) &&
         incoming().markedByUid == request.auth.uid &&
@@ -540,8 +597,16 @@ service cloud.firestore {
     }
 
     match /feePayments/{paymentId} {
-      allow get: if isSignedIn() && isValidId(paymentId) && ((resource != null && resource.data.studentOwnerUid == request.auth.uid) || isMainAdmin());
-      allow list: if isSignedIn() && (resource.data.studentOwnerUid == request.auth.uid || isMainAdmin());
+      allow get: if isSignedIn() && isValidId(paymentId) && (
+        (resource != null && resource.data.studentOwnerUid == request.auth.uid) ||
+        (resource != null && isParentOfStudentOwner(resource.data.studentOwnerUid)) ||
+        isMainAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.studentOwnerUid == request.auth.uid ||
+        isParentOfStudentOwner(resource.data.studentOwnerUid) ||
+        isMainAdmin()
+      );
       allow create: if isMainAdmin() &&
         isValidId(paymentId) &&
         incoming().recordedByUid == request.auth.uid &&
@@ -557,14 +622,14 @@ service cloud.firestore {
         isValidId(homeworkId) &&
         incoming().authorUid == request.auth.uid &&
         incoming().keys().hasAll(['title', 'instructions', 'subject', 'board', 'grade', 'stream', 'dueDate', 'submissionType', 'attachmentSizeBytes', 'attachmentChunkCount', 'authorUid', 'authorName', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['title', 'instructions', 'subject', 'batchId', 'board', 'grade', 'stream', 'dueDate', 'submissionType', 'attachmentName', 'attachmentMimeType', 'attachmentSizeBytes', 'attachmentChunkCount', 'externalLinkUrl', 'authorUid', 'authorName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['title', 'instructions', 'subject', 'batchId', 'board', 'grade', 'stream', 'targetStreams', 'dueDate', 'submissionType', 'attachmentName', 'attachmentMimeType', 'attachmentSizeBytes', 'attachmentChunkCount', 'externalLinkUrl', 'authorUid', 'authorName', 'createdAt', 'updatedAt']) &&
         isValidHomework(incoming());
       allow update: if isTeacher() &&
         isValidId(homeworkId) &&
         isValidHomework(incoming()) &&
         incoming().authorUid == existing().authorUid &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'instructions', 'subject', 'batchId', 'board', 'grade', 'stream', 'dueDate', 'submissionType', 'attachmentName', 'attachmentMimeType', 'attachmentSizeBytes', 'attachmentChunkCount', 'externalLinkUrl', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'instructions', 'subject', 'batchId', 'board', 'grade', 'stream', 'targetStreams', 'dueDate', 'submissionType', 'attachmentName', 'attachmentMimeType', 'attachmentSizeBytes', 'attachmentChunkCount', 'externalLinkUrl', 'updatedAt']);
       allow delete: if isTeacher() && isValidId(homeworkId);
 
       match /chunks/{chunkId} {
@@ -583,9 +648,14 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(submissionId) && (
         submissionId.matches('^.*_' + request.auth.uid + '$') ||
         (resource != null && resource.data.studentOwnerUid == request.auth.uid) ||
+        (resource != null && isParentOfStudentOwner(resource.data.studentOwnerUid)) ||
         isTeacher()
       );
-      allow list: if isSignedIn() && (resource.data.studentOwnerUid == request.auth.uid || isTeacher());
+      allow list: if isSignedIn() && (
+        resource.data.studentOwnerUid == request.auth.uid ||
+        isParentOfStudentOwner(resource.data.studentOwnerUid) ||
+        isTeacher()
+      );
 
       allow create: if isSignedIn() &&
         isValidId(submissionId) &&
@@ -634,8 +704,16 @@ service cloud.firestore {
     }
 
     match /testResults/{resultId} {
-      allow get: if isSignedIn() && isValidId(resultId) && ((resource != null && resource.data.studentOwnerUid == request.auth.uid) || isTeacher());
-      allow list: if isSignedIn() && (resource.data.studentOwnerUid == request.auth.uid || isTeacher());
+      allow get: if isSignedIn() && isValidId(resultId) && (
+        (resource != null && resource.data.studentOwnerUid == request.auth.uid) ||
+        (resource != null && isParentOfStudentOwner(resource.data.studentOwnerUid)) ||
+        isTeacher()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.studentOwnerUid == request.auth.uid ||
+        isParentOfStudentOwner(resource.data.studentOwnerUid) ||
+        isTeacher()
+      );
       allow create: if isTeacher() &&
         isValidId(resultId) &&
         incoming().publishedByUid == request.auth.uid &&
@@ -659,14 +737,14 @@ service cloud.firestore {
         isValidId(updateId) &&
         incoming().authorUid == request.auth.uid &&
         incoming().keys().hasAll(['title', 'message', 'category', 'targetBoard', 'targetGrade', 'targetStream', 'authorUid', 'authorName', 'important', 'createdAt']) &&
-        incoming().keys().hasOnly(['title', 'message', 'category', 'targetBoard', 'targetGrade', 'targetStream', 'batchId', 'examDate', 'authorUid', 'authorName', 'important', 'createdAt']) &&
+        incoming().keys().hasOnly(['title', 'message', 'category', 'targetBoard', 'targetGrade', 'targetStream', 'targetStreams', 'batchId', 'examDate', 'authorUid', 'authorName', 'important', 'createdAt']) &&
         isValidExamUpdate(incoming());
       allow update: if isMainAdmin() &&
         isValidId(updateId) &&
         isValidExamUpdate(incoming()) &&
         incoming().authorUid == existing().authorUid &&
         incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'category', 'targetBoard', 'targetGrade', 'targetStream', 'batchId', 'examDate', 'important']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'message', 'category', 'targetBoard', 'targetGrade', 'targetStream', 'targetStreams', 'batchId', 'examDate', 'important']);
       allow delete: if isMainAdmin() && isValidId(updateId);
     }
 
@@ -729,18 +807,22 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(notificationId) && (
         isTeacher() ||
         (resource != null && resource.data.targetStudentOwnerUid == request.auth.uid) ||
+        (resource != null && 'targetParentUid' in resource.data && resource.data.targetParentUid == request.auth.uid) ||
+        (resource != null && 'targetStudentOwnerUid' in resource.data && isParentOfStudentOwner(resource.data.targetStudentOwnerUid)) ||
         (resource != null && resource.data.targetScope in ['ALL', 'BRANCH_BATCH'])
       );
       allow list: if isSignedIn() && (
         isTeacher() ||
         resource.data.targetStudentOwnerUid == request.auth.uid ||
+        ('targetParentUid' in resource.data && resource.data.targetParentUid == request.auth.uid) ||
+        ('targetStudentOwnerUid' in resource.data && isParentOfStudentOwner(resource.data.targetStudentOwnerUid)) ||
         resource.data.targetScope in ['ALL', 'BRANCH_BATCH']
       );
       allow create: if isTeacher() &&
         isValidId(notificationId) &&
         incoming().senderUid == request.auth.uid &&
         incoming().keys().hasAll(['type', 'title', 'message', 'targetScope', 'senderUid', 'senderName', 'status', 'createdAt']) &&
-        incoming().keys().hasOnly(['type', 'title', 'message', 'targetScope', 'targetStudentOwnerUid', 'targetStudentId', 'targetBranch', 'targetBoard', 'targetGrade', 'targetTopic', 'senderUid', 'senderName', 'status', 'createdAt']) &&
+        incoming().keys().hasOnly(['type', 'title', 'message', 'targetScope', 'targetStudentOwnerUid', 'targetStudentId', 'targetParentUid', 'parentPhone', 'dispatchChannel', 'gatewayStatus', 'targetBranch', 'targetBoard', 'targetGrade', 'targetStream', 'targetStreams', 'targetTopic', 'senderUid', 'senderName', 'status', 'createdAt']) &&
         isValidPushNotification(incoming());
       allow update, delete: if false;
     }
@@ -936,7 +1018,8 @@ service cloud.firestore {
     match /academyConfig/{configId} {
       allow get: if (isTeacher() && configId == 'driveBridge') ||
         (isSignedIn() && configId == 'razorpayBridge') ||
-        (isMainAdmin() && configId == 'razorpayAdmin');
+        (isMainAdmin() && configId == 'razorpayAdmin') ||
+        (isSignedIn() && configId == 'practiceRule');
       allow list: if false;
       allow create, update: if isMainAdmin() && (
         (
@@ -972,19 +1055,32 @@ service cloud.firestore {
           incoming().adminSecret.size() <= 128 &&
           incoming().updatedByUid == request.auth.uid &&
           isValidTimestamp(incoming().updatedAt)
+        ) || (
+          configId == 'practiceRule' &&
+          incoming().keys().hasAll(['mode', 'deadlineHours', 'updatedByUid', 'updatedAt']) &&
+          incoming().keys().hasOnly(['mode', 'deadlineHours', 'fixedDeadlineAt', 'note', 'updatedByUid', 'updatedByName', 'updatedAt']) &&
+          incoming().mode in ['RELATIVE_HOURS', 'FIXED_DATE'] &&
+          incoming().deadlineHours is int && incoming().deadlineHours >= 1 && incoming().deadlineHours <= 720 &&
+          (!('fixedDeadlineAt' in incoming()) || incoming().fixedDeadlineAt is timestamp) &&
+          isValidOptionalString(incoming(), 'note', 240) &&
+          isValidOptionalString(incoming(), 'updatedByName', 100) &&
+          incoming().updatedByUid == request.auth.uid &&
+          isValidTimestamp(incoming().updatedAt)
         )
       );
-      allow delete: if isMainAdmin() && configId in ['driveBridge', 'razorpayBridge', 'razorpayAdmin'];
+      allow delete: if isMainAdmin() && configId in ['driveBridge', 'razorpayBridge', 'razorpayAdmin', 'practiceRule'];
     }
 
     match /onlinePaymentLogs/{paymentId} {
       allow get: if isSignedIn() && isValidId(paymentId) && (
         isMainAdmin() ||
-        (resource != null && resource.data.studentOwnerUid == request.auth.uid)
+        (resource != null && resource.data.studentOwnerUid == request.auth.uid) ||
+        (resource != null && isParentOfStudentOwner(resource.data.studentOwnerUid))
       );
       allow list: if isSignedIn() && (
         isMainAdmin() ||
-        resource.data.studentOwnerUid == request.auth.uid
+        resource.data.studentOwnerUid == request.auth.uid ||
+        isParentOfStudentOwner(resource.data.studentOwnerUid)
       );
       allow create: if isSignedIn() &&
         paymentId.matches('^pay_[A-Za-z0-9]+$') &&
@@ -1028,7 +1124,8 @@ service cloud.firestore {
         isValidOptionalString(data, 'instructions', 1000) &&
         isValidBoard(data.board) &&
         data.grade is int && data.grade >= 6 && data.grade <= 12 &&
-        isValidStream(data.stream) &&
+        isValidTargetStream(data.stream) &&
+        isValidTargetStreams(data) &&
         (data.branch == 'ALL' || isValidBranch(data.branch)) &&
         isValidOptionalString(data, 'batchId', 128) &&
         data.durationMinutes is int && data.durationMinutes >= 1 && data.durationMinutes <= 180 &&
@@ -1055,7 +1152,7 @@ service cloud.firestore {
           'authorUid', 'authorName', 'createdAt', 'updatedAt'
         ]) &&
         incoming().keys().hasOnly([
-          'title', 'subject', 'instructions', 'board', 'grade', 'stream', 'branch', 'batchId',
+          'title', 'subject', 'instructions', 'board', 'grade', 'stream', 'targetStreams', 'branch', 'batchId',
           'durationMinutes', 'availableUntil', 'totalMarks',
           'questionsJson', 'questionCount', 'status',
           'authorUid', 'authorName', 'createdAt', 'updatedAt'
@@ -1067,7 +1164,7 @@ service cloud.firestore {
         incoming().authorUid == existing().authorUid &&
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'title', 'subject', 'instructions', 'board', 'grade', 'stream', 'branch', 'batchId',
+          'title', 'subject', 'instructions', 'board', 'grade', 'stream', 'targetStreams', 'branch', 'batchId',
           'durationMinutes', 'availableUntil', 'totalMarks',
           'questionsJson', 'questionCount', 'status', 'updatedAt'
         ]);
@@ -1149,5 +1246,233 @@ service cloud.firestore {
         isValidQuizAttempt(incoming());
       allow delete: if isTeacher() && isValidId(attemptId);
     }
+
+    // --- Checked Papers & AI Practice Loop ---
+    match /checkedPapers/{paperId} {
+      allow get: if isSignedIn() && isValidId(paperId) && (
+        isTeacher() ||
+        (resource != null && resource.data.studentOwnerUid == request.auth.uid) ||
+        (resource != null && isParentOfStudentOwner(resource.data.studentOwnerUid))
+      );
+      allow list: if isSignedIn() && (
+        isTeacher() ||
+        resource.data.studentOwnerUid == request.auth.uid ||
+        isParentOfStudentOwner(resource.data.studentOwnerUid)
+      );
+      allow create: if isTeacher() &&
+        isValidId(paperId) &&
+        incoming().publishedByUid == request.auth.uid &&
+        incoming().testTitle is string && incoming().testTitle.size() >= 1 && incoming().testTitle.size() <= 120 &&
+        incoming().subject is string && incoming().subject.size() >= 1 && incoming().subject.size() <= 60 &&
+        isValidBoard(incoming().board) &&
+        incoming().grade is int && incoming().grade >= 6 && incoming().grade <= 12 &&
+        isValidStream(incoming().stream) &&
+        isValidBranch(incoming().branch) &&
+        incoming().studentId is string && incoming().studentOwnerUid is string &&
+        incoming().studentName is string && incoming().studentName.size() <= 100 &&
+        (incoming().marksObtained is int || incoming().marksObtained is float) &&
+        (incoming().maxMarks is int || incoming().maxMarks is float) && incoming().maxMarks > 0 &&
+        incoming().practiceStatus in ['NONE', 'PENDING', 'VERIFYING', 'NEEDS_RETRY', 'COMPLETED', 'OVERDUE'] &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isSignedIn() && isValidId(paperId) && (
+        isTeacher() ||
+        (
+          existing().studentOwnerUid == request.auth.uid &&
+          incoming().studentOwnerUid == existing().studentOwnerUid &&
+          incoming().marksObtained == existing().marksObtained &&
+          incoming().maxMarks == existing().maxMarks &&
+          (!('questionsJson' in existing()) || incoming().questionsJson == existing().questionsJson) &&
+          (!('practiceQuestionsJson' in existing()) || incoming().practiceQuestionsJson == existing().practiceQuestionsJson) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'practicePdfName', 'practicePdfSizeBytes', 'practicePdfChunkCount',
+            'practiceStatus', 'aiVerificationSummary', 'aiVerifiedAt',
+            'deadlineAlertSent', 'updatedAt'
+          ]) &&
+          incoming().practiceStatus in ['PENDING', 'VERIFYING', 'NEEDS_RETRY', 'COMPLETED', 'OVERDUE'] &&
+          isValidTimestamp(incoming().updatedAt)
+        )
+      );
+      allow delete: if isMainAdmin() && isValidId(paperId);
+
+      match /practiceChunks/{chunkId} {
+        allow get, list: if isSignedIn() && (
+          isTeacher() ||
+          (resource != null && resource.data.ownerUid == request.auth.uid)
+        );
+        allow create, update: if isSignedIn() &&
+          isValidId(chunkId) &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().keys().hasAll(['index', 'data', 'ownerUid', 'createdAt']) &&
+          incoming().keys().hasOnly(['index', 'data', 'ownerUid', 'createdAt']) &&
+          isValidFileChunk(incoming());
+        allow delete: if isSignedIn() && isValidId(chunkId) && (
+          isTeacher() || existing().ownerUid == request.auth.uid
+        );
+      }
+    }
+
+    // --- Take Tests from Home (Remote Online Tests) ---
+    match /onlineTests/{testId} {
+      allow get, list: if isSignedIn();
+      allow create: if isTeacher() &&
+        isValidId(testId) &&
+        incoming().authorUid == request.auth.uid &&
+        incoming().title is string && incoming().title.size() >= 2 && incoming().title.size() <= 120 &&
+        incoming().subject is string && incoming().subject.size() >= 1 && incoming().subject.size() <= 60 &&
+        isValidBoard(incoming().board) &&
+        incoming().grade is int && incoming().grade >= 6 && incoming().grade <= 12 &&
+        isValidTargetStream(incoming().stream) &&
+        isValidTargetStreams(incoming()) &&
+        (incoming().branch == 'ALL' || isValidBranch(incoming().branch)) &&
+        incoming().durationMinutes is int && incoming().durationMinutes >= 5 && incoming().durationMinutes <= 240 &&
+        incoming().dueAt is timestamp &&
+        incoming().status in ['ACTIVE', 'CLOSED'] &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isTeacher() && isValidId(testId) &&
+        incoming().authorUid == existing().authorUid &&
+        incoming().status in ['ACTIVE', 'CLOSED'] &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if isTeacher() && isValidId(testId);
+    }
+
+    match /onlineTestSubmissions/{submissionId} {
+      allow get: if isSignedIn() && isValidId(submissionId) && (
+        isTeacher() ||
+        (resource == null && submissionId.matches('^.+_' + request.auth.uid + '$')) ||
+        (resource != null && resource.data.studentOwnerUid == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isTeacher() ||
+        resource.data.studentOwnerUid == request.auth.uid
+      );
+      allow create: if isSignedIn() &&
+        isValidId(submissionId) &&
+        incoming().studentOwnerUid == request.auth.uid &&
+        submissionId == incoming().testId + '_' + request.auth.uid &&
+        incoming().status in ['SUBMITTED', 'GRADED'] &&
+        isValidTimestamp(incoming().submittedAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isTeacher() && isValidId(submissionId) &&
+        incoming().studentOwnerUid == existing().studentOwnerUid &&
+        incoming().testId == existing().testId &&
+        incoming().status in ['SUBMITTED', 'GRADED'] &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if isTeacher() && isValidId(submissionId);
+    }
+
+    // --- Centralized Admin Inbox ---
+    match /adminInbox/{alertId} {
+      allow get: if isSignedIn() && isValidId(alertId) && (
+        isTeacher() ||
+        resource == null ||
+        resource.data.createdByUid == request.auth.uid
+      );
+      allow list: if isTeacher();
+      allow create: if isSignedIn() &&
+        isValidId(alertId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().resolved == false &&
+        incoming().type in ['AT_RISK_STUDENT', 'MISSED_PRACTICE_DEADLINE', 'STUDENT_UPDATE', 'PRACTICE_COMPLETED', 'LEAVE_REQUEST', 'PARENT_LINK_REQUEST', 'SYSTEM'] &&
+        incoming().severity in ['CRITICAL', 'WARNING', 'INFO'] &&
+        incoming().title is string && incoming().title.size() >= 2 && incoming().title.size() <= 120 &&
+        incoming().message is string && incoming().message.size() >= 2 && incoming().message.size() <= 1000 &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        (
+          isTeacher() ||
+          incoming().type in ['PRACTICE_COMPLETED', 'MISSED_PRACTICE_DEADLINE', 'LEAVE_REQUEST', 'PARENT_LINK_REQUEST']
+        );
+      allow update: if isTeacher() && isValidId(alertId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['resolved', 'resolvedByName', 'updatedAt']) &&
+        incoming().resolved is bool &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if isMainAdmin() && isValidId(alertId);
+    }
+
+    // --- Role-Split Leave Management ---
+    match /leaveRequests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (
+        isTeacher() ||
+        (resource != null && resource.data.applicantUid == request.auth.uid)
+      );
+      allow list: if isSignedIn() && (
+        isTeacher() ||
+        resource.data.applicantUid == request.auth.uid
+      );
+      allow create: if isSignedIn() &&
+        isValidId(requestId) &&
+        incoming().applicantUid == request.auth.uid &&
+        incoming().status == 'PENDING' &&
+        incoming().category in ['CASUAL', 'APPROVED', 'STUDENT_ADVANCE'] &&
+        (isTeacher() || incoming().category == 'STUDENT_ADVANCE') &&
+        incoming().startDate is string && incoming().startDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        incoming().endDate is string && incoming().endDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        incoming().reason is string && incoming().reason.size() >= 2 && incoming().reason.size() <= 1000 &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isTeacher() && isValidId(requestId) &&
+        incoming().applicantUid == existing().applicantUid &&
+        incoming().status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+        incoming().category in ['CASUAL', 'APPROVED', 'STUDENT_ADVANCE'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewerNote', 'reviewedByUid', 'reviewedByName', 'category', 'updatedAt']) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if isValidId(requestId) && (
+        isMainAdmin() ||
+        (isSignedIn() && existing().applicantUid == request.auth.uid && existing().status == 'PENDING')
+      );
+    }
+
+    // --- Operable Class Timetable (Admin write, Students/Teachers read-only) ---
+    match /timetableSlots/{slotId} {
+      allow get, list: if isSignedIn();
+      allow create: if isMainAdmin() &&
+        isValidId(slotId) &&
+        incoming().day in ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] &&
+        incoming().subject is string && incoming().subject.size() >= 1 && incoming().subject.size() <= 60 &&
+        isValidBoard(incoming().board) &&
+        incoming().grade is int && incoming().grade >= 6 && incoming().grade <= 12 &&
+        isValidTargetStream(incoming().stream) &&
+        isValidTargetStreams(incoming()) &&
+        isValidBranch(incoming().branch) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isMainAdmin() && isValidId(slotId) &&
+        incoming().day in ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if isMainAdmin() && isValidId(slotId);
+    }
+
+    // --- Admin Advertisement, Event & Announcement Popups ---
+    match /academyPopups/{popupId} {
+      allow get, list: if isSignedIn();
+      allow create: if isMainAdmin() &&
+        isValidId(popupId) &&
+        incoming().kind in ['ANNOUNCEMENT', 'EVENT', 'ADVERTISEMENT'] &&
+        incoming().audience in ['ALL', 'STUDENTS', 'TEACHERS', 'PARENTS'] &&
+        incoming().frequency in ['ONCE_PER_USER', 'ONCE_PER_SESSION'] &&
+        incoming().title is string && incoming().title.size() >= 2 && incoming().title.size() <= 120 &&
+        incoming().message is string && incoming().message.size() >= 2 && incoming().message.size() <= 1500 &&
+        incoming().active is bool &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt);
+      allow update: if isMainAdmin() && isValidId(popupId) &&
+        incoming().active is bool &&
+        isValidTimestamp(incoming().updatedAt);
+      allow delete: if isMainAdmin() && isValidId(popupId);
+    }
+
+    // --- Admin Usage Monitoring Logs ---
+    match /usageLogs/{logId} {
+      allow get, list: if isMainAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(logId) &&
+        incoming().userUid == request.auth.uid &&
+        incoming().featureKey is string && incoming().featureKey.size() >= 1 && incoming().featureKey.size() <= 40 &&
+        isValidTimestamp(incoming().createdAt);
+      allow update, delete: if false;
+    }
   }
 }
+

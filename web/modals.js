@@ -1,12 +1,41 @@
 // Modal HTML builders for MIT Sir's Anadkat Academy (iOS Mobile & Desktop Admin Panel)
 // Every dynamic string is escaped with esc().
 import {
-  BRANCHES, BOARDS, STREAMS, SUBJECT_SUGGESTIONS, QUESTION_SECTIONS, QUESTION_SOURCES,
+  BRANCHES, BOARDS, STREAMS, SENIOR_STREAMS, SUBJECT_SUGGESTIONS, QUESTION_SECTIONS, QUESTION_SOURCES,
   streamsForGrade, esc, branchLabel, streamLabel, batchDisplayLabel,
   formatInr, formatDisplayDate, formatTimestamp, formatCountdown,
   attendancePercent, todayIso, driveDirectStreamUrl, drivePreviewUrl,
   extractDriveFileId
 } from "./data.js";
+
+function seniorStreamHiddenStyle(grade) {
+  const g = Number(grade) || 0;
+  return (g === 11 || g === 12) ? "" : "display:none";
+}
+
+function renderSingleStreamField(idPrefix, grade, currentStream) {
+  const cur = ["SCIENCE", "COMMERCE", "HUMANITIES"].includes(String(currentStream || "").toUpperCase())
+    ? String(currentStream).toUpperCase()
+    : "SCIENCE";
+  return `
+    <div id="${idPrefix}-stream-wrap" style="${seniorStreamHiddenStyle(grade)}">
+      <label class="field-label">Stream (Class 11–12)</label>
+      <select class="select" name="stream" id="${idPrefix}-stream">
+        ${SENIOR_STREAMS.map((s) => `<option value="${s.id}" ${cur === s.id ? "selected" : ""}>${esc(s.label)}</option>`).join("")}
+      </select>
+    </div>`;
+}
+
+function renderMultiStreamPicker(idPrefix, grade) {
+  return `
+    <div class="stream-picker-box" id="${idPrefix}-stream-wrap" style="${seniorStreamHiddenStyle(grade)}">
+      <span class="field-label" style="margin:0">Target Stream (Class 11–12)</span>
+      <div class="stream-check-grid">
+        <label class="stream-check-pill"><input type="checkbox" name="targetStreams" value="ALL" checked /> All Streams</label>
+        ${SENIOR_STREAMS.map((s) => `<label class="stream-check-pill"><input type="checkbox" name="targetStreams" value="${s.id}" /> ${s.label}</label>`).join("")}
+      </div>
+    </div>`;
+}
 
 function modalShell(title, innerHtml, wide = false) {
   return `
@@ -171,20 +200,13 @@ export function renderEditStudentProfileModal(profile) {
           </select>
         </div>
       </div>
-      <div class="grid-2">
-        <div>
-          <label class="field-label">Class</label>
-          <select class="select" name="grade" id="edit-stu-grade">
-            ${[6,7,8,9,10,11,12].map((g) => `<option value="${g}" ${grade === g ? "selected" : ""}>Class ${g}</option>`).join("")}
-          </select>
-        </div>
-        <div>
-          <label class="field-label">Stream</label>
-          <select class="select" name="stream" id="edit-stu-stream">
-            ${streamsForGrade(grade).map((s) => `<option value="${s}" ${(profile.stream || "FOUNDATION") === s ? "selected" : ""}>${esc(streamLabel(s))}</option>`).join("")}
-          </select>
-        </div>
+      <div>
+        <label class="field-label">Class</label>
+        <select class="select" name="grade" id="edit-stu-grade" data-stream-toggle="edit-stu">
+          ${[6,7,8,9,10,11,12].map((g) => `<option value="${g}" ${grade === g ? "selected" : ""}>Class ${g}</option>`).join("")}
+        </select>
       </div>
+      ${renderSingleStreamField("edit-stu", grade, profile.stream)}
       <div class="grid-2">
         <div>
           <label class="field-label">Student Phone</label>
@@ -222,14 +244,10 @@ export function renderEditStudentModal(stu) {
           ${BOARDS.map((b) => `<option value="${b.id}" ${stu.board === b.id ? "selected" : ""}>${esc(b.label)}</option>`).join("")}
         </select>
       </div>
-      <div class="grid-2">
-        <select class="select" name="grade" id="edit-stu-grade">
-          ${[6,7,8,9,10,11,12].map((g) => `<option value="${g}" ${grade === g ? "selected" : ""}>Class ${g}</option>`).join("")}
-        </select>
-        <select class="select" name="stream" id="edit-stu-stream">
-          ${streamsForGrade(grade).map((s) => `<option value="${s}" ${(stu.stream || "FOUNDATION") === s ? "selected" : ""}>${esc(streamLabel(s))}</option>`).join("")}
-        </select>
-      </div>
+      <select class="select" name="grade" id="edit-stu-admin-grade" data-stream-toggle="edit-stu-admin">
+        ${[6,7,8,9,10,11,12].map((g) => `<option value="${g}" ${grade === g ? "selected" : ""}>Class ${g}</option>`).join("")}
+      </select>
+      ${renderSingleStreamField("edit-stu-admin", grade, stu.stream)}
       <div class="grid-2">
         <input class="input" name="studentPhone" required minlength="10" maxlength="20" value="${esc(stu.studentPhone)}" placeholder="Student Phone" />
         <input class="input" name="parentPhone" required minlength="10" maxlength="20" value="${esc(stu.parentPhone)}" placeholder="Parent Phone" />
@@ -282,14 +300,10 @@ export function renderBatchesModal(state) {
           ${BOARDS.map((b) => `<option value="${b.id}" ${(editing?.board || "CBSE") === b.id ? "selected" : ""}>${esc(b.label)}</option>`).join("")}
         </select>
       </div>
-      <div class="grid-2">
-        <select class="select" name="grade" id="batch-grade">
-          ${[6,7,8,9,10,11,12].map((g) => `<option value="${g}" ${formGrade === g ? "selected" : ""}>Class ${g}</option>`).join("")}
-        </select>
-        <select class="select" name="stream" id="batch-stream">
-          ${streamsForGrade(formGrade).map((s) => `<option value="${s}" ${(editing?.stream || "FOUNDATION") === s ? "selected" : ""}>${esc(streamLabel(s))}</option>`).join("")}
-        </select>
-      </div>
+      <select class="select" name="grade" id="batch-grade" data-stream-toggle="batch">
+        ${[6,7,8,9,10,11,12].map((g) => `<option value="${g}" ${formGrade === g ? "selected" : ""}>Class ${g}</option>`).join("")}
+      </select>
+      ${renderSingleStreamField("batch", formGrade, editing?.stream)}
       <input class="input" name="schedule" maxlength="100" placeholder="Timings (e.g., Mon/Wed/Fri 5:00–6:30 PM)" value="${esc(editing?.schedule || "")}" />
       <input class="input" name="subjects" maxlength="200" placeholder="Subjects (e.g., Maths, Science)" value="${esc(editing?.subjects || "")}" />
       <div class="row">
@@ -399,20 +413,16 @@ export function renderCreateHomeworkModal(state) {
         <select class="select" name="board">
           ${BOARDS.map((b) => `<option value="${b.id}">${esc(b.label)}</option>`).join("")}
         </select>
-        <select class="select" name="grade" id="hw-grade">
+        <select class="select" name="grade" id="hw-grade" data-stream-toggle="hw">
           ${[6,7,8,9,10,11,12].map((g) => `<option value="${g}" ${g === 10 ? "selected" : ""}>Class ${g}</option>`).join("")}
         </select>
       </div>
-      <div class="grid-2">
-        <select class="select" name="stream" id="hw-stream">
-          ${STREAMS.map((s) => `<option value="${s}">${esc(streamLabel(s))}</option>`).join("")}
-        </select>
-        <select class="select" name="submissionType">
-          <option value="HOME_PDF_REQUIRED">PDF Upload Required</option>
-          <option value="OPTIONAL_PDF">Optional PDF</option>
-          <option value="NOTEBOOK_ONLY">Notebook Only</option>
-        </select>
-      </div>
+      ${renderMultiStreamPicker("hw", 10)}
+      <select class="select" name="submissionType">
+        <option value="HOME_PDF_REQUIRED">PDF Upload Required</option>
+        <option value="OPTIONAL_PDF">Optional PDF</option>
+        <option value="NOTEBOOK_ONLY">Notebook Only</option>
+      </select>
       <select class="select" name="batchId">
         <option value="">All matching batches</option>
         ${state.batches.map((b) => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join("")}
@@ -505,20 +515,17 @@ export function renderPostUpdateModal() {
         </select>
         <input class="input" type="date" name="examDate" />
       </div>
-      <div class="grid-3">
+      <div class="grid-2">
         <select class="select" name="targetBoard">
           <option value="ALL">All Boards</option>
           ${BOARDS.map((b) => `<option value="${b.id}">${esc(b.label)}</option>`).join("")}
         </select>
-        <select class="select" name="targetGrade">
+        <select class="select" name="targetGrade" id="upd-grade" data-stream-toggle="upd">
           <option value="0">All Classes</option>
           ${[6,7,8,9,10,11,12].map((g) => `<option value="${g}">Class ${g}</option>`).join("")}
         </select>
-        <select class="select" name="targetStream">
-          <option value="ALL">All Streams</option>
-          ${STREAMS.map((s) => `<option value="${s}">${esc(streamLabel(s))}</option>`).join("")}
-        </select>
       </div>
+      ${renderMultiStreamPicker("upd", 0)}
       <textarea class="textarea" name="message" required minlength="2" maxlength="1500" placeholder="Announcement message..."></textarea>
       <label class="row"><input type="checkbox" name="important" value="1" /> <span>Mark as Important Alert</span></label>
       <button class="btn btn-full" type="submit">Broadcast to Students</button>
@@ -560,14 +567,10 @@ export function renderRequestTestModal(profile) {
           ${BOARDS.map((b) => `<option value="${b.id}">${esc(b.label)}</option>`).join("")}
         </select>
       </div>
-      <div class="grid-2">
-        <select class="select" name="grade">
-          ${[6,7,8,9,10,11,12].map((g) => `<option value="${g}" ${g === 10 ? "selected" : ""}>Class ${g}</option>`).join("")}
-        </select>
-        <select class="select" name="stream">
-          ${STREAMS.map((s) => `<option value="${s}">${esc(streamLabel(s))}</option>`).join("")}
-        </select>
-      </div>
+      <select class="select" name="grade" id="req-test-grade" data-stream-toggle="req-test">
+        ${[6,7,8,9,10,11,12].map((g) => `<option value="${g}" ${g === 10 ? "selected" : ""}>Class ${g}</option>`).join("")}
+      </select>
+      ${renderSingleStreamField("req-test", 10, "SCIENCE")}
       <textarea class="textarea" name="message" maxlength="1000" placeholder="Syllabus / details for Admin approval..."></textarea>
       <button class="btn btn-full" type="submit">Send Request to Admin</button>
     </form>
@@ -586,14 +589,10 @@ export function renderAddStudentModal(state) {
           ${BOARDS.map((b) => `<option value="${b.id}">${esc(b.label)}</option>`).join("")}
         </select>
       </div>
-      <div class="grid-2">
-        <select class="select" name="grade">
-          ${[6,7,8,9,10,11,12].map((g) => `<option value="${g}" ${(Number(state.dirGrade) || 10) === g ? "selected" : ""}>Class ${g}</option>`).join("")}
-        </select>
-        <select class="select" name="stream">
-          ${STREAMS.map((s) => `<option value="${s}" ${(state.dirStream || "FOUNDATION") === s ? "selected" : ""}>${esc(streamLabel(s))}</option>`).join("")}
-        </select>
-      </div>
+      <select class="select" name="grade" id="add-stu-grade" data-stream-toggle="add-stu">
+        ${[6,7,8,9,10,11,12].map((g) => `<option value="${g}" ${(Number(state.dirGrade) || 10) === g ? "selected" : ""}>Class ${g}</option>`).join("")}
+      </select>
+      ${renderSingleStreamField("add-stu", Number(state.dirGrade) || 10, state.dirStream)}
       <div class="grid-2">
         <input class="input" name="studentPhone" required minlength="10" maxlength="20" placeholder="Student Phone" />
         <input class="input" name="parentPhone" required minlength="10" maxlength="20" placeholder="Parent Phone" />
@@ -644,6 +643,20 @@ export function renderStudentDetailModal(stu, payments) {
       <div class="row">
         <input class="input flex-1" type="number" name="totalAnnualFee" min="0" max="5000000" required value="${Number(stu.totalAnnualFee) || 0}" />
         <button class="btn btn-outline btn-sm" type="submit">Update</button>
+      </div>
+    </form>
+
+    <form class="card col" id="form-link-parent">
+      <input type="hidden" name="studentId" value="${esc(stu.id)}" />
+      <div class="row-between wrap">
+        <span class="mono-label muted">PARENT PORTAL ACCOUNT LINK</span>
+        <span class="pill ${stu.parentOwnerUid ? "pill-success" : "pill-warning"}">${stu.parentOwnerUid ? "Linked" : "Not linked"}</span>
+      </div>
+      <span class="subtle">${stu.parentOwnerUid ? `Linked: ${esc(stu.parentEmail || stu.parentOwnerUid)}` : "Paste the parent's registered Email or Account ID to grant read-only access."}</span>
+      <div class="row wrap">
+        <input class="input flex-1" name="parentKey" required minlength="3" maxlength="200" placeholder="Parent email or Account ID (UID)" value="${esc(stu.parentEmail || "")}" />
+        <button class="btn btn-outline btn-sm" type="submit">${stu.parentOwnerUid ? "Update Link" : "Link Parent"}</button>
+        ${stu.parentOwnerUid ? `<button class="btn btn-danger btn-sm" type="button" data-act="unlink-parent" data-id="${esc(stu.id)}">Unlink</button>` : ""}
       </div>
     </form>
 
@@ -784,3 +797,88 @@ export function renderPrintPaperModal(state) {
     </form>
   `);
 }
+
+function normalizeWaPhone(raw) {
+  const digits = String(raw || "").replace(/\D+/g, "");
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length >= 11 && digits.length <= 15) return digits;
+  return "";
+}
+
+export function renderAbsentAlertsSummaryModal(alerts = []) {
+  const items = Array.isArray(alerts) ? alerts : [];
+  return modalShell(`Absent Alerts (${items.length})`, `
+    <div class="notice">
+      <strong>Automated WhatsApp/SMS: Not configured yet</strong><br/>
+      In-app alerts have been queued for each student and linked parent below. Configure gateway secrets in <em>More → Messaging Gateway Settings</em> later for automatic SMS/WhatsApp dispatch. Until then, use the one-tap WhatsApp fallback below.
+    </div>
+    <div class="col" style="max-height:55vh;overflow:auto">
+      ${items.length === 0 ? `<div class="card subtle">No new absent alerts were queued.</div>` : items.map((it) => {
+        const waDigits = normalizeWaPhone(it.parentPhone);
+        const msg = encodeURIComponent(it.message || `Attendance update: ${it.studentName} was marked ${it.status || "ABSENT"}.`);
+        return `
+          <div class="card col">
+            <div class="row-between wrap">
+              <div class="col">
+                <strong>${esc(it.studentName)}</strong>
+                <span class="subtle">${esc(it.status || "ABSENT")}${it.parentPhone ? ` • Parent: ${esc(it.parentPhone)}` : " • No parent phone on file"}</span>
+              </div>
+              <span class="pill pill-success">In-app alert queued</span>
+            </div>
+            <div class="subtle">${it.parentLinked ? "Linked parent will see this in Parent Portal." : "Parent Portal account not linked yet."}</div>
+            <div class="row-between wrap">
+              <span class="pill pill-warning">SMS/WhatsApp: Not configured yet</span>
+              ${waDigits
+                ? `<a class="btn btn-outline btn-xs" href="https://wa.me/${waDigits}?text=${msg}" target="_blank" rel="noopener">Open WhatsApp</a>`
+                : `<span class="subtle">Valid phone required for WhatsApp</span>`}
+            </div>
+          </div>`;
+      }).join("")}
+    </div>
+    <button class="btn btn-volt btn-full" type="button" data-act="close-modal">Done</button>
+  `, true);
+}
+
+export function renderUploadPracticePdfModal(paper) {
+  if (!paper) return "";
+  return modalShell("Upload Solved Practice PDF", `
+    <div class="card col" style="background:var(--surface-muted)">
+      <strong>${esc(paper.testTitle || "Checked Paper")}</strong>
+      <span class="subtle">${esc(paper.subject || "")}${paper.practiceDeadlineAt ? ` • Due ${esc(formatTimestamp(paper.practiceDeadlineAt))}` : ""}</span>
+    </div>
+    <div class="notice">
+      Automatic AI PDF checking runs on the Android app. Uploaded PDFs from iOS Web are saved securely to the database for teacher/AI verification.
+    </div>
+    <form class="col-lg" id="form-upload-practice">
+      <input type="hidden" name="paperId" value="${esc(paper.id)}" />
+      <label class="field-label">Select Solved PDF (max 2.8 MB)</label>
+      <input class="input" type="file" name="practicePdf" accept=".pdf,application/pdf" required />
+      <button class="btn btn-volt btn-full" type="submit">Upload Practice PDF</button>
+    </form>
+  `);
+}
+
+export function renderMessagingGatewayModal() {
+  return modalShell("Messaging Gateway Settings", `
+    <div class="row-between wrap">
+      <strong>Automated WhatsApp & SMS Status</strong>
+      <span class="pill pill-warning">Not configured yet</span>
+    </div>
+    <div class="notice">
+      Attendance saves currently deliver <strong>in-app alerts</strong> immediately to students and linked parents, and provide a one-tap <code>wa.me</code> WhatsApp fallback button per absent student. No automated SMS or WhatsApp messages are dispatched yet.
+    </div>
+    <div class="card col" style="background:var(--surface-muted)">
+      <span class="mono-label muted">REQUIRED SECRETS FOR CLOUD FUNCTIONS</span>
+      <span class="subtle">When you are ready to enable automated delivery, add these keys via your Firebase Cloud Functions / Secrets Manager (never paste API keys into client source code):</span>
+      <ul style="margin:4px 0 0 18px;padding:0;font-size:13px;line-height:1.7">
+        <li><code>WHATSAPP_TOKEN</code> — Meta WhatsApp Cloud API bearer token</li>
+        <li><code>WHATSAPP_PHONE_NUMBER_ID</code> — Verified sender phone number ID</li>
+        <li><code>TWILIO_ACCOUNT_SID</code> — Twilio SMS account SID (optional)</li>
+        <li><code>TWILIO_AUTH_TOKEN</code> — Twilio SMS auth token (optional)</li>
+      </ul>
+      <span class="subtle">Update the <code>dispatchPushNotification</code> trigger in <code>functions/index.js</code> to read those secrets and update <code>gatewayStatus</code> honestly after real API delivery.</span>
+    </div>
+    <button class="btn btn-outline btn-full" type="button" data-act="close-modal">Close</button>
+  `);
+}
+

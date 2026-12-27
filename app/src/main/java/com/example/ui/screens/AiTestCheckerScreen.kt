@@ -87,6 +87,8 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.AcademyFormat
+import com.example.data.CheckedPaperQuestion
+import com.example.data.PracticeDeadlineRule
 import com.example.data.StudentRecord
 import com.example.data.UserProfile
 import com.example.ui.components.AcademyCard
@@ -101,6 +103,8 @@ import com.example.viewmodel.CheckedPaperReport
 import com.example.viewmodel.CheckingStrictness
 import com.example.viewmodel.GradedQuestionItem
 import com.example.viewmodel.GradedQuestionStatus
+import com.example.viewmodel.PracticeAiState
+import com.example.viewmodel.PracticeLoopViewModel
 import com.example.viewmodel.TestCheckUiState
 import com.example.viewmodel.formatMarks
 import java.text.SimpleDateFormat
@@ -124,6 +128,9 @@ fun AiTestCheckerScreen(
         onSuccess: () -> Unit
     ) -> Unit,
     onBack: () -> Unit,
+    practiceVm: PracticeLoopViewModel? = null,
+    deadlineRule: PracticeDeadlineRule = PracticeDeadlineRule(),
+    authorName: String = profile.displayName,
     checkerViewModel: AiTestCheckerViewModel = viewModel()
 ) {
     BackHandler { onBack() }
@@ -134,6 +141,8 @@ fun AiTestCheckerScreen(
     val referenceFiles by checkerViewModel.referenceKeyFiles.collectAsStateWithLifecycle()
     val attaching by checkerViewModel.attaching.collectAsStateWithLifecycle()
     val attachmentError by checkerViewModel.attachmentError.collectAsStateWithLifecycle()
+    val practiceAiState by (practiceVm?.state
+        ?: kotlinx.coroutines.flow.MutableStateFlow<PracticeAiState>(PracticeAiState.Idle)).collectAsStateWithLifecycle()
 
     val defaultSubject = remember(profile.subjects) {
         profile.subjects.split(",", "/").firstOrNull()?.trim().orEmpty().ifBlank { "Mathematics" }
@@ -220,7 +229,7 @@ fun AiTestCheckerScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = Color.Transparent
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -525,6 +534,13 @@ fun AiTestCheckerScreen(
                             linkedStudent = selectedStudent,
                             savedMessage = savedBannerText,
                             busySaving = busySaving,
+                            practiceBusy = practiceAiState is PracticeAiState.Loading,
+                            practiceStatusText = when (val ps = practiceAiState) {
+                                is PracticeAiState.Loading -> ps.label
+                                is PracticeAiState.Error -> ps.message
+                                is PracticeAiState.Success -> ps.message
+                                PracticeAiState.Idle -> null
+                            },
                             onPickStudent = { showStudentPicker = true },
                             onSaveMarks = {
                                 val st = selectedStudent
@@ -545,6 +561,40 @@ fun AiTestCheckerScreen(
                                     }
                                 }
                             },
+                            onPublishPracticeLoop = if (practiceVm != null) {
+                                {
+                                    val st = selectedStudent
+                                    if (st == null) {
+                                        showStudentPicker = true
+                                    } else {
+                                        val converted = readyReport.questions.map { q ->
+                                            CheckedPaperQuestion(
+                                                qNo = q.qNo,
+                                                questionSnippet = q.questionSnippet,
+                                                studentAnswerSummary = q.studentAnswerSummary,
+                                                status = q.status.name,
+                                                marksAwarded = q.marksAwarded,
+                                                maxMarks = q.maxMarks,
+                                                feedback = q.feedback
+                                            )
+                                        }
+                                        practiceVm.publishPaperWithAiPractice(
+                                            student = st,
+                                            testTitle = testTitle.ifBlank { "AI Checked Test" },
+                                            subject = subject.ifBlank { "General" },
+                                            examDate = todayIso,
+                                            marksObtained = readyReport.totalObtained,
+                                            maxMarks = readyReport.totalMax,
+                                            teacherFeedback = readyReport.overallSummary,
+                                            questions = converted,
+                                            deadlineRule = deadlineRule,
+                                            authorName = authorName
+                                        ) {
+                                            savedBannerText = "Published paper & AI practice questions to ${st.fullName}!"
+                                        }
+                                    }
+                                }
+                            } else null,
                             onShare = {
                                 val summary = checkerViewModel.buildShareSummary(
                                     report = readyReport,
@@ -693,8 +743,11 @@ private fun CheckedScoreSummaryCard(
     linkedStudent: StudentRecord?,
     savedMessage: String?,
     busySaving: Boolean,
+    practiceBusy: Boolean = false,
+    practiceStatusText: String? = null,
     onPickStudent: () -> Unit,
     onSaveMarks: () -> Unit,
+    onPublishPracticeLoop: (() -> Unit)? = null,
     onShare: () -> Unit,
     onCheckNext: () -> Unit
 ) {
@@ -792,6 +845,37 @@ private fun CheckedScoreSummaryCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+
+            if (onPublishPracticeLoop != null) {
+                val wrongCount = remember(report.questions) {
+                    report.questions.count { it.status != GradedQuestionStatus.CORRECT }
+                }
+                OutlinedButton(
+                    onClick = onPublishPracticeLoop,
+                    enabled = !busySaving && !practiceBusy,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("publish_ai_practice_btn")
+                ) {
+                    if (practiceBusy) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (wrongCount > 0) "Publish Paper + ${wrongCount * 3} AI Practice Qs" else "Publish Checked Paper",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (!practiceStatusText.isNullOrBlank()) {
+                    Text(
+                        text = practiceStatusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

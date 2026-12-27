@@ -1917,5 +1917,488 @@ test("Lecture quizzes: teachers manage quizzes, students read only, students get
   await assertSucceeds(teacher.collection("quizAttempts").doc(attemptIdA).delete());
 });
 
+test("Academy expansion modules enforce role-based access for papers, online tests, inbox, leave, timetable, popups, and usage logs", async () => {
+  await seedTeacherAndStudents();
+  const mainAdmin = testEnv.authenticatedContext(MAIN_ADMIN_UID, {
+    email: MAIN_ADMIN_EMAIL,
+    email_verified: true,
+    firebase: { sign_in_provider: "google.com" },
+  }).firestore();
+  const teacher = testEnv.authenticatedContext(TEACHER_UID).firestore();
+  const studentA = testEnv.authenticatedContext(STUDENT_A_UID).firestore();
+  const studentB = testEnv.authenticatedContext(STUDENT_B_UID).firestore();
+
+  // 1. Uniform practice deadline rule: Admin writes, signed-in reads
+  await assertFails(
+    teacher.collection("academyConfig").doc("practiceRule").set({
+      mode: "RELATIVE_HOURS",
+      deadlineHours: 24,
+      updatedByUid: TEACHER_UID,
+      updatedAt: pastTime(100),
+    })
+  );
+  await assertSucceeds(
+    mainAdmin.collection("academyConfig").doc("practiceRule").set({
+      mode: "RELATIVE_HOURS",
+      deadlineHours: 48,
+      note: "Uniform 48h rule",
+      updatedByUid: MAIN_ADMIN_UID,
+      updatedByName: "Main Admin",
+      updatedAt: pastTime(100),
+    })
+  );
+  await assertSucceeds(studentA.collection("academyConfig").doc("practiceRule").get());
+
+  // 2. Checked Papers & AI Practice Loop
+  await assertSucceeds(
+    teacher.collection("checkedPapers").doc("paper_1").set({
+      testTitle: "Unit Test 1",
+      subject: "Mathematics",
+      board: "CBSE",
+      grade: 10,
+      stream: "FOUNDATION",
+      branch: "GGC",
+      studentId: STUDENT_A_UID,
+      studentOwnerUid: STUDENT_A_UID,
+      studentName: "Aarav",
+      marksObtained: 18,
+      maxMarks: 25,
+      percentage: 72,
+      gradeLabel: "B+",
+      questionsJson: "[]",
+      practiceQuestionsJson: "[]",
+      practiceCount: 3,
+      practiceStatus: "PENDING",
+      publishedByUid: TEACHER_UID,
+      publishedByName: "Mit Sir",
+      createdAt: pastTime(100),
+      updatedAt: pastTime(100),
+    })
+  );
+  await assertSucceeds(studentA.collection("checkedPapers").doc("paper_1").get());
+  await assertFails(studentB.collection("checkedPapers").doc("paper_1").get());
+  // Student A cannot tamper with marks
+  await assertFails(
+    studentA.collection("checkedPapers").doc("paper_1").update({
+      marksObtained: 25,
+      updatedAt: pastTime(50),
+    })
+  );
+  // Student A can update practice PDF verification fields
+  await assertSucceeds(
+    studentA.collection("checkedPapers").doc("paper_1").update({
+      practicePdfName: "solved.pdf",
+      practicePdfSizeBytes: 12000,
+      practicePdfChunkCount: 1,
+      practiceStatus: "COMPLETED",
+      aiVerificationSummary: "All 3 practice questions solved correctly.",
+      aiVerifiedAt: pastTime(40),
+      updatedAt: pastTime(40),
+    })
+  );
+
+  // 3. Online Home Tests
+  const futureDue = new Date(Date.now() + 86_400_000);
+  await assertSucceeds(
+    teacher.collection("onlineTests").doc("ot_1").set({
+      title: "Home Algebra Test",
+      subject: "Mathematics",
+      board: "CBSE",
+      grade: 10,
+      stream: "FOUNDATION",
+      branch: "ALL",
+      durationMinutes: 45,
+      dueAt: futureDue,
+      totalMarks: 20,
+      questionsJson: "[]",
+      questionCount: 5,
+      status: "ACTIVE",
+      authorUid: TEACHER_UID,
+      authorName: "Mit Sir",
+      createdAt: pastTime(100),
+      updatedAt: pastTime(100),
+    })
+  );
+  await assertSucceeds(studentA.collection("onlineTests").doc("ot_1").get());
+  await assertSucceeds(
+    studentA.collection("onlineTestSubmissions").doc(`ot_1_${STUDENT_A_UID}`).set({
+      testId: "ot_1",
+      testTitle: "Home Algebra Test",
+      subject: "Mathematics",
+      studentId: STUDENT_A_UID,
+      studentOwnerUid: STUDENT_A_UID,
+      studentName: "Aarav",
+      answersJson: "{}",
+      autoScore: 10,
+      totalScore: 10,
+      maxMarks: 20,
+      percentage: 50,
+      status: "SUBMITTED",
+      submittedAt: pastTime(50),
+      updatedAt: pastTime(50),
+    })
+  );
+  await assertFails(studentB.collection("onlineTestSubmissions").doc(`ot_1_${STUDENT_A_UID}`).get());
+
+  // 4. Admin Inbox: students can only post allowed automated alert types, cannot list
+  await assertSucceeds(
+    studentA.collection("adminInbox").doc("inbox_done_1").set({
+      type: "PRACTICE_COMPLETED",
+      severity: "INFO",
+      title: "Practice Verified",
+      message: "Student A completed all practice questions.",
+      resolved: false,
+      createdByUid: STUDENT_A_UID,
+      createdAt: pastTime(40),
+      updatedAt: pastTime(40),
+    })
+  );
+  await assertFails(studentA.collection("adminInbox").get());
+  await assertSucceeds(teacher.collection("adminInbox").doc("inbox_done_1").update({
+    resolved: true,
+    resolvedByName: "Mit Sir",
+    updatedAt: pastTime(30),
+  }));
+
+  // 5. Role-split Leave Management: students only STUDENT_ADVANCE + PENDING, cannot approve
+  await assertFails(
+    studentA.collection("leaveRequests").doc("lv_bad").set({
+      applicantUid: STUDENT_A_UID,
+      applicantName: "Aarav",
+      category: "CASUAL",
+      startDate: "2026-12-28",
+      endDate: "2026-12-29",
+      reason: "Family trip",
+      status: "PENDING",
+      createdAt: pastTime(100),
+      updatedAt: pastTime(100),
+    })
+  );
+  await assertSucceeds(
+    studentA.collection("leaveRequests").doc("lv_ok").set({
+      applicantUid: STUDENT_A_UID,
+      applicantName: "Aarav",
+      category: "STUDENT_ADVANCE",
+      startDate: "2026-12-28",
+      endDate: "2026-12-29",
+      reason: "Family trip",
+      status: "PENDING",
+      createdAt: pastTime(100),
+      updatedAt: pastTime(100),
+    })
+  );
+  await assertFails(
+    studentA.collection("leaveRequests").doc("lv_ok").update({
+      status: "APPROVED",
+      updatedAt: pastTime(50),
+    })
+  );
+  await assertSucceeds(
+    teacher.collection("leaveRequests").doc("lv_ok").update({
+      status: "APPROVED",
+      reviewerNote: "Enjoy safely",
+      reviewedByUid: TEACHER_UID,
+      reviewedByName: "Mit Sir",
+      updatedAt: pastTime(50),
+    })
+  );
+
+  // 6. Timetable: Admin write only, students/teachers read-only
+  await assertFails(
+    teacher.collection("timetableSlots").doc("tt_1").set({
+      day: "MON",
+      subject: "Physics",
+      board: "CBSE",
+      grade: 10,
+      stream: "FOUNDATION",
+      branch: "GGC",
+      createdAt: pastTime(100),
+      updatedAt: pastTime(100),
+    })
+  );
+  await assertSucceeds(
+    mainAdmin.collection("timetableSlots").doc("tt_1").set({
+      day: "MON",
+      subject: "Physics",
+      board: "CBSE",
+      grade: 10,
+      stream: "FOUNDATION",
+      branch: "GGC",
+      createdAt: pastTime(100),
+      updatedAt: pastTime(100),
+    })
+  );
+  await assertSucceeds(studentA.collection("timetableSlots").doc("tt_1").get());
+
+  // 7. Popups: Admin write only, everyone reads
+  await assertFails(
+    teacher.collection("academyPopups").doc("pop_1").set({
+      kind: "EVENT",
+      audience: "ALL",
+      frequency: "ONCE_PER_USER",
+      title: "Science Fair",
+      message: "Join us this Saturday!",
+      active: true,
+      createdAt: pastTime(100),
+      updatedAt: pastTime(100),
+    })
+  );
+  await assertSucceeds(
+    mainAdmin.collection("academyPopups").doc("pop_1").set({
+      kind: "EVENT",
+      audience: "ALL",
+      frequency: "ONCE_PER_USER",
+      title: "Science Fair",
+      message: "Join us this Saturday!",
+      active: true,
+      createdAt: pastTime(100),
+      updatedAt: pastTime(100),
+    })
+  );
+  await assertSucceeds(studentA.collection("academyPopups").doc("pop_1").get());
+
+  // 8. Usage Logs: signed-in create own log, Admin read only
+  await assertSucceeds(
+    studentA.collection("usageLogs").doc("log_1").set({
+      userUid: STUDENT_A_UID,
+      featureKey: "HOME",
+      createdAt: pastTime(100),
+    })
+  );
+  await assertFails(studentA.collection("usageLogs").get());
+  await assertFails(teacher.collection("usageLogs").get());
+  await assertSucceeds(mainAdmin.collection("usageLogs").get());
+});
+
+test("Parent Portal read-only isolation, admin linking, link requests, and absent alert metadata", async () => {
+  await seedTeacherAndStudents();
+  const PARENT_UID = "parent_aarav_uid";
+  const parent = testEnv.authenticatedContext(PARENT_UID, {
+    email: "parent.aarav@example.com",
+    email_verified: true,
+    firebase: { sign_in_provider: "google.com" },
+  }).firestore();
+  const teacher = testEnv.authenticatedContext(TEACHER_UID).firestore();
+  const mainAdmin = testEnv.authenticatedContext(MAIN_ADMIN_UID, {
+    email: MAIN_ADMIN_EMAIL,
+    email_verified: true,
+    firebase: { sign_in_provider: "google.com" },
+  }).firestore();
+
+  // 1. Parent self-signup cannot pre-link to a student
+  await assertFails(
+    parent.collection("users").doc(PARENT_UID).set({
+      uid: PARENT_UID,
+      role: "PARENT",
+      roleStatus: "APPROVED",
+      displayName: "Rajesh Patel",
+      email: "parent.aarav@example.com",
+      parentPhone: "9876543210",
+      branch: "GGC",
+      linkedStudentIds: [STUDENT_A_UID],
+      linkedStudentOwnerUids: [STUDENT_A_UID],
+      profileComplete: true,
+      alertsEnabled: true,
+      createdAt: pastTime(200),
+      updatedAt: pastTime(200),
+    })
+  );
+
+  // Valid parent signup with empty linked arrays
+  await assertSucceeds(
+    parent.collection("users").doc(PARENT_UID).set({
+      uid: PARENT_UID,
+      role: "PARENT",
+      roleStatus: "APPROVED",
+      displayName: "Rajesh Patel",
+      email: "parent.aarav@example.com",
+      parentPhone: "9876543210",
+      branch: "GGC",
+      childHint: "Aarav Patel",
+      linkedStudentIds: [],
+      linkedStudentOwnerUids: [],
+      profileComplete: true,
+      alertsEnabled: true,
+      createdAt: pastTime(200),
+      updatedAt: pastTime(200),
+    })
+  );
+
+  // 2. Unlinked parent cannot read Student A or Student B
+  await assertFails(parent.collection("students").doc(STUDENT_A_UID).get());
+  await assertFails(parent.collection("students").doc(STUDENT_B_UID).get());
+
+  // 3. Parent can send a PARENT_LINK_REQUEST to Admin Inbox
+  await assertSucceeds(
+    parent.collection("adminInbox").doc("parent_req_1").set({
+      type: "PARENT_LINK_REQUEST",
+      severity: "INFO",
+      title: "Parent Link Request: Rajesh Patel",
+      message: "Please link me to Aarav Patel.",
+      branch: "GGC",
+      referenceId: PARENT_UID,
+      resolved: false,
+      createdByUid: PARENT_UID,
+      createdAt: pastTime(150),
+      updatedAt: pastTime(150),
+    })
+  );
+
+  // Seed academic records for Student A and Student B
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("attendance").doc("att_a_1").set({
+      batchId: "batch_1",
+      studentId: STUDENT_A_UID,
+      studentOwnerUid: STUDENT_A_UID,
+      studentName: "Aarav",
+      date: "2026-12-20",
+      status: "ABSENT",
+      subject: "Maths",
+      markedByUid: TEACHER_UID,
+      updatedAt: pastTime(100),
+    });
+    await db.collection("attendance").doc("att_b_1").set({
+      batchId: "batch_1",
+      studentId: STUDENT_B_UID,
+      studentOwnerUid: STUDENT_B_UID,
+      studentName: "Bina",
+      date: "2026-12-20",
+      status: "PRESENT",
+      subject: "Maths",
+      markedByUid: TEACHER_UID,
+      updatedAt: pastTime(100),
+    });
+    await db.collection("feePayments").doc("pay_a_1").set({
+      studentId: STUDENT_A_UID,
+      studentOwnerUid: STUDENT_A_UID,
+      studentName: "Aarav",
+      amountInr: 15000,
+      paymentMode: "UPI",
+      installmentLabel: "Term 1",
+      receiptNumber: "RCPT-101",
+      recordedByUid: MAIN_ADMIN_UID,
+      paidAt: pastTime(100),
+    });
+    await db.collection("testResults").doc("res_a_1").set({
+      testTitle: "Unit 1",
+      subject: "Maths",
+      board: "CBSE",
+      grade: 10,
+      stream: "FOUNDATION",
+      studentId: STUDENT_A_UID,
+      studentOwnerUid: STUDENT_A_UID,
+      studentName: "Aarav",
+      marksObtained: 42,
+      maxMarks: 50,
+      percentage: 84,
+      gradeLabel: "A",
+      examDate: "2026-12-18",
+      publishedByUid: TEACHER_UID,
+      createdAt: pastTime(100),
+      updatedAt: pastTime(100),
+    });
+  });
+
+  // 4. Parent CANNOT self-update linkedStudentOwnerUids
+  await assertFails(
+    parent.collection("users").doc(PARENT_UID).update({
+      linkedStudentIds: [STUDENT_A_UID],
+      linkedStudentOwnerUids: [STUDENT_A_UID],
+      updatedAt: pastTime(90),
+    })
+  );
+
+  // 5. Main Admin links Parent to Student A atomically
+  await assertSucceeds(
+    mainAdmin.collection("students").doc(STUDENT_A_UID).update({
+      parentOwnerUid: PARENT_UID,
+      parentEmail: "parent.aarav@example.com",
+      updatedAt: pastTime(80),
+    })
+  );
+  await assertSucceeds(
+    mainAdmin.collection("users").doc(PARENT_UID).update({
+      linkedStudentIds: [STUDENT_A_UID],
+      linkedStudentOwnerUids: [STUDENT_A_UID],
+      updatedAt: pastTime(80),
+    })
+  );
+
+  // 6. Linked parent CAN read Student A's profile, attendance, fees, test results
+  await assertSucceeds(parent.collection("students").where("parentOwnerUid", "==", PARENT_UID).get());
+  await assertSucceeds(parent.collection("attendance").where("studentOwnerUid", "==", STUDENT_A_UID).get());
+  await assertSucceeds(parent.collection("feePayments").where("studentOwnerUid", "==", STUDENT_A_UID).get());
+  await assertSucceeds(parent.collection("testResults").where("studentOwnerUid", "==", STUDENT_A_UID).get());
+
+  // 7. Linked parent CANNOT read Student B's records or modify Student A's records
+  await assertFails(parent.collection("students").doc(STUDENT_B_UID).get());
+  await assertFails(parent.collection("attendance").where("studentOwnerUid", "==", STUDENT_B_UID).get());
+  await assertFails(
+    parent.collection("attendance").doc("att_a_1").update({ status: "PRESENT", updatedAt: pastTime(70) })
+  );
+  await assertFails(
+    parent.collection("students").doc(STUDENT_A_UID).update({ paidFee: 99999, updatedAt: pastTime(70) })
+  );
+
+  // 8. Teacher creates ATTENDANCE_ALERT with parent UID & gateway-ready metadata
+  await assertSucceeds(
+    teacher.collection("pushNotifications").doc("alert_absent_1").set({
+      type: "ATTENDANCE_ALERT",
+      title: "Attendance Alert: Absent",
+      message: "Aarav was marked Absent for Maths on 20 Dec 2026.",
+      targetScope: "STUDENT",
+      targetStudentOwnerUid: STUDENT_A_UID,
+      targetStudentId: STUDENT_A_UID,
+      targetParentUid: PARENT_UID,
+      parentPhone: "9876543210",
+      dispatchChannel: "IN_APP_AND_GATEWAY_READY",
+      gatewayStatus: "GATEWAY_NOT_CONFIGURED",
+      targetBranch: "GGC",
+      targetBoard: "CBSE",
+      targetGrade: 10,
+      senderUid: TEACHER_UID,
+      senderName: "MIT Sir's Faculty",
+      status: "QUEUED",
+      createdAt: pastTime(60),
+    })
+  );
+
+  // Parent can read their targeted absent alert
+  await assertSucceeds(
+    parent.collection("pushNotifications").where("targetParentUid", "==", PARENT_UID).get()
+  );
+
+  // 9. Parent can submit a STUDENT_ADVANCE leave request & Admin can post PARENTS popup
+  await assertSucceeds(
+    parent.collection("leaveRequests").doc("leave_parent_1").set({
+      applicantUid: PARENT_UID,
+      applicantName: "Aarav (via Rajesh Patel)",
+      applicantRole: "PARENT",
+      branch: "GGC",
+      category: "STUDENT_ADVANCE",
+      startDate: "2026-12-28",
+      endDate: "2026-12-29",
+      reason: "Family wedding",
+      status: "PENDING",
+      createdAt: pastTime(50),
+      updatedAt: pastTime(50),
+    })
+  );
+  await assertSucceeds(
+    mainAdmin.collection("academyPopups").doc("pop_parents_1").set({
+      kind: "ANNOUNCEMENT",
+      audience: "PARENTS",
+      frequency: "ONCE_PER_USER",
+      title: "PTM Schedule",
+      message: "Parent-Teacher Meeting this Sunday.",
+      active: true,
+      createdAt: pastTime(40),
+      updatedAt: pastTime(40),
+    })
+  );
+});
+
+
 
 

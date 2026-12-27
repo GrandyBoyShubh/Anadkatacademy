@@ -91,6 +91,12 @@ fun OnboardingScreen(
         rollNumber: String,
         batchId: String
     ) -> Unit,
+    onSaveParent: (
+        fullName: String,
+        phone: String,
+        branch: AcademyBranch,
+        childHint: String
+    ) -> Unit = { _, _, _, _ -> },
     onSignOut: () -> Unit
 ) {
     var selectedRole by remember { mutableStateOf(UserRole.STUDENT) }
@@ -105,6 +111,7 @@ fun OnboardingScreen(
     var studentPhone by remember { mutableStateOf("") }
     var parentName by remember { mutableStateOf("") }
     var parentPhone by remember { mutableStateOf("") }
+    var parentChildHint by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
     var rollNumber by remember { mutableStateOf("") }
     var selectedBoard by remember { mutableStateOf(AcademicBoard.CBSE) }
@@ -129,7 +136,6 @@ fun OnboardingScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
@@ -168,31 +174,44 @@ fun OnboardingScreen(
             )
             Spacer(Modifier.height(10.dp))
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                RoleSelectionCard(
-                    title = "Student / Parent",
-                    subtitle = "Attendance, homework PDF & results",
-                    icon = Icons.Rounded.School,
-                    selected = selectedRole == UserRole.STUDENT,
-                    onClick = {
-                        selectedRole = UserRole.STUDENT
-                        validationError = null
-                    },
-                    modifier = Modifier.weight(1f).testTag("role_student_card")
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    RoleSelectionCard(
+                        title = "Student",
+                        subtitle = "Attendance, HW, tests & AI doubts",
+                        icon = Icons.Rounded.School,
+                        selected = selectedRole == UserRole.STUDENT,
+                        onClick = {
+                            selectedRole = UserRole.STUDENT
+                            validationError = null
+                        },
+                        modifier = Modifier.weight(1f).testTag("role_student_card")
+                    )
+                    RoleSelectionCard(
+                        title = "Parent / Guardian",
+                        subtitle = "Read-only child alerts, fees & progress",
+                        icon = Icons.Rounded.Person,
+                        selected = selectedRole == UserRole.PARENT,
+                        onClick = {
+                            selectedRole = UserRole.PARENT
+                            validationError = null
+                        },
+                        modifier = Modifier.weight(1f).testTag("role_parent_card")
+                    )
+                }
                 RoleSelectionCard(
                     title = "Admin / Teacher",
-                    subtitle = "Analytics, attendance, fees & HW",
+                    subtitle = "Analytics, attendance, fees & homework management",
                     icon = Icons.Rounded.SupervisorAccount,
                     selected = selectedRole == UserRole.TEACHER,
                     onClick = {
                         selectedRole = UserRole.TEACHER
                         validationError = null
                     },
-                    modifier = Modifier.weight(1f).testTag("role_teacher_card")
+                    modifier = Modifier.fillMaxWidth().testTag("role_teacher_card")
                 )
             }
 
@@ -204,10 +223,10 @@ fun OnboardingScreen(
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Text(
-                        text = if (selectedRole == UserRole.STUDENT) {
-                            "Mandatory Student Information"
-                        } else {
-                            "Faculty Profile Details"
+                        text = when (selectedRole) {
+                            UserRole.STUDENT -> "Mandatory Student Information"
+                            UserRole.PARENT -> "Parent / Guardian Details"
+                            UserRole.TEACHER -> "Faculty Profile Details"
                         },
                         style = MaterialTheme.typography.titleMedium
                     )
@@ -287,6 +306,39 @@ fun OnboardingScreen(
                                     )
                                 }
                             }
+                        }
+                    } else if (selectedRole == UserRole.PARENT) {
+                        OutlinedTextField(
+                            value = parentPhone,
+                            onValueChange = { parentPhone = it.filter { c -> c.isDigit() || c == '+' || c == ' ' }; validationError = null },
+                            label = { Text("Parent Mobile Number *") },
+                            placeholder = { Text("10-digit mobile number") },
+                            leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            modifier = Modifier.fillMaxWidth().testTag("onboarding_parent_portal_phone")
+                        )
+                        OutlinedTextField(
+                            value = parentChildHint,
+                            onValueChange = { parentChildHint = it },
+                            label = { Text("Child's Name / Roll Number (optional)") },
+                            placeholder = { Text("Helps Admin link your child faster") },
+                            leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null) },
+                            singleLine = false,
+                            maxLines = 2,
+                            modifier = Modifier.fillMaxWidth().testTag("onboarding_parent_child_hint")
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = AcademyTheme.semantic.infoContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "For student privacy, an Academy Admin will link your account to your child's record after signup. You can send a link request right inside the portal.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(12.dp)
+                            )
                         }
                     } else {
                         OutlinedTextField(
@@ -434,6 +486,13 @@ fun OnboardingScreen(
                             }
                             if (selectedRole == UserRole.TEACHER) {
                                 onSaveTeacher(fullName, teacherPhone, teacherSubjects, selectedBranch)
+                            } else if (selectedRole == UserRole.PARENT) {
+                                if (!AcademyFormat.isValidPhone(parentPhone)) {
+                                    validationError = "Please enter a valid 10-digit parent mobile number."
+                                } else {
+                                    validationError = null
+                                    onSaveParent(fullName, parentPhone, selectedBranch, parentChildHint)
+                                }
                             } else {
                                 when {
                                     !AcademyFormat.isValidPhone(studentPhone) ->
@@ -477,10 +536,10 @@ fun OnboardingScreen(
                             )
                         } else {
                             Text(
-                                text = if (selectedRole == UserRole.TEACHER) {
-                                    if (isMainAdmin) "Enter Admin / Teacher Portal" else "Submit Teacher Access Request"
-                                } else {
-                                    "Complete Registration & Enter Portal"
+                                text = when (selectedRole) {
+                                    UserRole.TEACHER -> if (isMainAdmin) "Enter Admin / Teacher Portal" else "Submit Teacher Access Request"
+                                    UserRole.PARENT -> "Enter Parent Portal"
+                                    UserRole.STUDENT -> "Complete Registration & Enter Portal"
                                 },
                                 fontWeight = FontWeight.Bold
                             )

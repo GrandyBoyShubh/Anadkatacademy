@@ -207,15 +207,14 @@ fun AddStudentDialog(
                         FilterChip(selected = grade == g, onClick = { grade = g }, label = { Text("${g}th") })
                     }
                 }
-                Text("Stream", style = MaterialTheme.typography.labelMedium)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    availableStreams.forEach { s ->
-                        FilterChip(selected = stream == s, onClick = { stream = s }, label = { Text(s.label) })
-                    }
-                }
+                com.example.ui.components.ConditionalStreamChipsRow(
+                    grade = grade,
+                    selectedStream = stream,
+                    onStreamChange = { stream = it },
+                    allowAllStreams = false,
+                    multiSelectStreams = false,
+                    label = "Stream (Class 11–12) *"
+                )
                 if (error != null) ErrorNoticeCard(error!!)
             }
         },
@@ -564,7 +563,9 @@ fun CreateHomeworkDialog(
         dueDate: String,
         submissionType: SubmissionType,
         attachment: PreparedUploadFile?,
-        externalLinkUrl: String
+        externalLinkUrl: String,
+        targetStreamOverride: String?,
+        targetStreams: List<String>
     ) -> Unit
 ) {
     val context = LocalContext.current
@@ -578,6 +579,8 @@ fun CreateHomeworkDialog(
     var board by remember { mutableStateOf(AcademicBoard.CBSE) }
     var grade by remember { mutableIntStateOf(10) }
     var stream by remember { mutableStateOf(AcademicStream.FOUNDATION) }
+    var hwAllStreams by remember { mutableStateOf(false) }
+    var hwSelectedStreams by remember { mutableStateOf(setOf(AcademicStream.SCIENCE)) }
     var submissionType by remember { mutableStateOf(SubmissionType.HOME_PDF_REQUIRED) }
     var externalLink by remember { mutableStateOf("") }
     var preparedFile by remember { mutableStateOf<PreparedUploadFile?>(null) }
@@ -587,7 +590,8 @@ fun CreateHomeworkDialog(
     val availableStreams = remember(grade) { AcademicStream.availableForGrade(grade) }
     if (stream !in availableStreams) stream = availableStreams.first()
     val matchedBatch = batches.firstOrNull {
-        it.branchEnum == branch && it.boardEnum == board && it.gradeInt == grade && it.streamEnum == stream
+        it.branchEnum == branch && it.boardEnum == board && it.gradeInt == grade &&
+            (grade in 6..10 || (!hwAllStreams && hwSelectedStreams.size == 1 && it.streamEnum == hwSelectedStreams.first()))
     }
 
     val photoPicker = rememberLauncherForActivityResult(
@@ -675,14 +679,18 @@ fun CreateHomeworkDialog(
                         FilterChip(selected = grade == g, onClick = { grade = g }, label = { Text("${g}th") })
                     }
                 }
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    availableStreams.forEach { s ->
-                        FilterChip(selected = stream == s, onClick = { stream = s }, label = { Text(s.label) })
-                    }
-                }
+                com.example.ui.components.ConditionalStreamChipsRow(
+                    grade = grade,
+                    selectedStream = stream,
+                    onStreamChange = { stream = it },
+                    allowAllStreams = true,
+                    allStreamsSelected = hwAllStreams,
+                    onAllStreamsToggle = { hwAllStreams = it },
+                    multiSelectStreams = true,
+                    selectedStreams = hwSelectedStreams,
+                    onSelectedStreamsChange = { hwSelectedStreams = it },
+                    label = "Target Stream(s) (Class 11–12)"
+                )
 
                 Text("Student Submission Rule", style = MaterialTheme.typography.labelMedium)
                 Row(
@@ -757,10 +765,22 @@ fun CreateHomeworkDialog(
                         title.trim().length < 2 -> error = "Enter homework title."
                         instructions.trim().isBlank() -> error = "Enter homework instructions."
                         !AcademyFormat.isValidIsoDate(dueDate) -> error = "Due date must be YYYY-MM-DD."
-                        else -> onPost(
-                            title, instructions, subject, matchedBatch?.id ?: "",
-                            board, grade, stream, dueDate, submissionType, preparedFile, externalLink
-                        )
+                        else -> {
+                            val normalized = if (grade in 11..12 && !hwAllStreams) {
+                                AcademicStream.normalizeTargets(hwSelectedStreams)
+                            } else emptyList()
+                            val singleOverride = when {
+                                grade in 6..10 -> null
+                                hwAllStreams || normalized.isEmpty() -> "ALL"
+                                normalized.size == 1 -> normalized.first()
+                                else -> "ALL"
+                            }
+                            onPost(
+                                title, instructions, subject, matchedBatch?.id ?: "",
+                                board, grade, stream, dueDate, submissionType, preparedFile, externalLink,
+                                singleOverride, normalized
+                            )
+                        }
                     }
                 },
                 enabled = !busy && !fileProcessing,
@@ -1017,21 +1037,14 @@ fun PublishTestResultsDialog(
                         )
                     }
                 }
-                if (availableStreams.size > 1) {
-                    Text("Select Stream *", style = MaterialTheme.typography.labelMedium)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        availableStreams.forEach { s ->
-                            FilterChip(
-                                selected = stream == s,
-                                onClick = { stream = s; error = null },
-                                label = { Text(s.label) }
-                            )
-                        }
-                    }
-                }
+                com.example.ui.components.ConditionalStreamChipsRow(
+                    grade = grade,
+                    selectedStream = stream,
+                    onStreamChange = { stream = it; error = null },
+                    allowAllStreams = false,
+                    multiSelectStreams = false,
+                    label = "Select Stream *"
+                )
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
@@ -1120,7 +1133,8 @@ fun PostExamUpdateDialog(
         targetGrade: Int,
         targetStream: String,
         examDate: String,
-        important: Boolean
+        important: Boolean,
+        targetStreams: List<String>
     ) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
@@ -1128,6 +1142,9 @@ fun PostExamUpdateDialog(
     var category by remember { mutableStateOf(UpdateCategory.EXAM_SCHEDULE) }
     var targetBoard by remember { mutableStateOf("ALL") }
     var targetGrade by remember { mutableIntStateOf(0) }
+    var updateStream by remember { mutableStateOf(AcademicStream.SCIENCE) }
+    var updateAllStreams by remember { mutableStateOf(true) }
+    var updateSelectedStreams by remember { mutableStateOf(emptySet<AcademicStream>()) }
     var examDate by remember { mutableStateOf(AcademyFormat.todayIso()) }
     var important by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -1181,11 +1198,23 @@ fun PostExamUpdateDialog(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    FilterChip(selected = targetGrade == 0, onClick = { targetGrade = 0 }, label = { Text("All") })
+                    FilterChip(selected = targetGrade == 0, onClick = { targetGrade = 0; updateAllStreams = true; updateSelectedStreams = emptySet() }, label = { Text("All") })
                     (6..12).forEach { g ->
                         FilterChip(selected = targetGrade == g, onClick = { targetGrade = g }, label = { Text("${g}th") })
                     }
                 }
+                com.example.ui.components.ConditionalStreamChipsRow(
+                    grade = targetGrade,
+                    selectedStream = updateStream,
+                    onStreamChange = { updateStream = it },
+                    allowAllStreams = true,
+                    allStreamsSelected = updateAllStreams,
+                    onAllStreamsToggle = { updateAllStreams = it },
+                    multiSelectStreams = true,
+                    selectedStreams = updateSelectedStreams,
+                    onSelectedStreamsChange = { updateSelectedStreams = it },
+                    label = "Target Stream(s) (Class 11–12)"
+                )
                 OutlinedTextField(
                     value = examDate, onValueChange = { examDate = it },
                     label = { Text("Exam Date (Optional YYYY-MM-DD)") }, singleLine = true,
@@ -1204,7 +1233,18 @@ fun PostExamUpdateDialog(
                     when {
                         title.trim().length < 2 -> error = "Enter update headline."
                         message.trim().length < 2 -> error = "Enter announcement details."
-                        else -> onPost(title, message, category, targetBoard, targetGrade, "ALL", examDate, important)
+                        else -> {
+                            val normalized = if (targetGrade in 11..12 && !updateAllStreams) {
+                                AcademicStream.normalizeTargets(updateSelectedStreams)
+                            } else emptyList()
+                            val singleStream = when {
+                                targetGrade !in 11..12 -> "ALL"
+                                updateAllStreams || normalized.isEmpty() -> "ALL"
+                                normalized.size == 1 -> normalized.first()
+                                else -> "ALL"
+                            }
+                            onPost(title, message, category, targetBoard, targetGrade, singleStream, examDate, important, normalized)
+                        }
                     }
                 },
                 enabled = !busy

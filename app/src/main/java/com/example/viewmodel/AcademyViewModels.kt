@@ -169,6 +169,27 @@ class ProfileViewModel(
         }
     }
 
+    fun saveParent(
+        fullName: String,
+        phone: String,
+        branch: AcademyBranch = AcademyBranch.GGC,
+        childHint: String = "",
+        isUpdate: Boolean = false,
+        onDone: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            val result = repository.saveParentProfile(fullName, phone, branch, childHint, isUpdate)
+            _busy.value = false
+            result.onSuccess {
+                _feedback.value = if (isUpdate) "Parent profile updated." else "Parent account ready!"
+                onDone()
+            }.onFailure {
+                _feedback.value = extractFirestoreErrorMessage(it, "Could not save parent profile.")
+            }
+        }
+    }
+
     fun toggleAlerts(enabled: Boolean) {
         viewModelScope.launch {
             repository.updateAlertsEnabled(enabled).onFailure {
@@ -177,6 +198,15 @@ class ProfileViewModel(
         }
     }
 }
+
+data class AbsentAlertSummaryItem(
+    val student: StudentRecord,
+    val status: AttendanceStatus,
+    val date: String,
+    val subject: String,
+    val inAppQueued: Boolean = true,
+    val gatewayStatus: String = "GATEWAY_NOT_CONFIGURED"
+)
 
 class TeacherViewModel(
     private val repository: AcademyRepository,
@@ -276,6 +306,13 @@ class TeacherViewModel(
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
+
+    private val _lastAbsentAlerts = MutableStateFlow<List<AbsentAlertSummaryItem>>(emptyList())
+    val lastAbsentAlerts: StateFlow<List<AbsentAlertSummaryItem>> = _lastAbsentAlerts.asStateFlow()
+
+    fun clearLastAbsentAlerts() {
+        _lastAbsentAlerts.value = emptyList()
+    }
 
     fun updateTeacherStatus(targetUid: String, teacherName: String, status: RoleStatus) {
         if (!isMainAdmin) return
@@ -466,8 +503,51 @@ class TeacherViewModel(
         viewModelScope.launch {
             _busy.value = true
             repository.saveAttendanceMarks(batchId, date, subject, marks)
-                .onSuccess { _message.value = "Attendance saved for ${marks.size} students." }
+                .onSuccess { alertMarks ->
+                    val suffix = if (alertMarks.isNotEmpty()) {
+                        " • ${alertMarks.size} absent/late alert${if (alertMarks.size == 1) "" else "s"} queued."
+                    } else ""
+                    _message.value = "Attendance saved for ${marks.size} students$suffix"
+                    _lastAbsentAlerts.value = alertMarks.map { (student, status) ->
+                        AbsentAlertSummaryItem(
+                            student = student,
+                            status = status,
+                            date = date,
+                            subject = subject
+                        )
+                    }
+                }
                 .onFailure { _message.value = extractFirestoreErrorMessage(it, "Failed to save attendance.") }
+            _busy.value = false
+        }
+    }
+
+    fun linkParentToStudent(
+        student: StudentRecord,
+        parentEmailOrUid: String,
+        onSuccess: (String) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _busy.value = true
+            repository.linkParentToStudent(student, parentEmailOrUid)
+                .onSuccess { parentLabel ->
+                    _message.value = "Linked parent \"$parentLabel\" to ${student.fullName}."
+                    onSuccess(parentLabel)
+                }
+                .onFailure { _message.value = extractFirestoreErrorMessage(it, "Could not link parent account.") }
+            _busy.value = false
+        }
+    }
+
+    fun unlinkParentFromStudent(student: StudentRecord, onSuccess: () -> Unit = {}) {
+        viewModelScope.launch {
+            _busy.value = true
+            repository.unlinkParentFromStudent(student)
+                .onSuccess {
+                    _message.value = "Unlinked parent account from ${student.fullName}."
+                    onSuccess()
+                }
+                .onFailure { _message.value = extractFirestoreErrorMessage(it, "Could not unlink parent account.") }
             _busy.value = false
         }
     }
@@ -515,6 +595,8 @@ class TeacherViewModel(
         attachment: PreparedUploadFile?,
         externalLinkUrl: String,
         authorName: String,
+        targetStreamOverride: String? = null,
+        targetStreams: List<String> = emptyList(),
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
@@ -522,7 +604,9 @@ class TeacherViewModel(
             repository.createHomework(
                 title, instructions, subject, batchId, board, grade, stream,
                 dueDate, submissionType, attachment, externalLinkUrl, authorName,
-                alsoNotifyStudents = isMainAdmin
+                alsoNotifyStudents = isMainAdmin,
+                targetStreamOverride = targetStreamOverride,
+                targetStreams = targetStreams
             ).onSuccess {
                 _message.value = if (isMainAdmin) "Homework sent & students notified!" else "Homework PDF sent directly to students!"
                 onSuccess()
@@ -579,13 +663,15 @@ class TeacherViewModel(
         examDate: String,
         authorName: String,
         important: Boolean,
+        targetStreams: List<String> = emptyList(),
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
             _busy.value = true
             repository.postExamUpdate(
                 title, message, category, targetBoard, targetGrade,
-                targetStream, batchId, examDate, authorName, important
+                targetStream, batchId, examDate, authorName, important,
+                targetStreams = targetStreams
             ).onSuccess {
                 _message.value = "Exam update broadcast live!"
                 onSuccess()
@@ -1039,6 +1125,8 @@ class TeacherViewModel(
         questions: List<QuizQuestion>,
         authorName: String,
         sendAlert: Boolean,
+        targetStreamOverride: String? = null,
+        targetStreams: List<String> = emptyList(),
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
@@ -1056,7 +1144,9 @@ class TeacherViewModel(
                 availableUntilMillis = availableUntilMillis,
                 questions = questions,
                 authorName = authorName,
-                sendAlert = sendAlert
+                sendAlert = sendAlert,
+                targetStreamOverride = targetStreamOverride,
+                targetStreams = targetStreams
             ).onSuccess {
                 _message.value = "Lecture quiz published!"
                 onSuccess()

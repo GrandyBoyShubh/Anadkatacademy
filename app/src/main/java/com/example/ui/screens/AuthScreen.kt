@@ -79,6 +79,8 @@ import com.example.auth.GoogleSignInButton
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.registerWithUsernamePassword
 import com.example.auth.signInWithUsernamePassword
+import com.example.ui.components.AcademyGlassCard
+import com.example.ui.components.AcademyGlassTokens
 import com.example.ui.components.ErrorNoticeCard
 import com.example.ui.theme.AcademicAmber
 import com.example.ui.theme.AcademicAmberBright
@@ -160,74 +162,21 @@ fun AuthScreen(
     }
 
     val isDark = LocalThemeController.current.isDark
-    val bgBrush = if (isDark) {
-        Brush.verticalGradient(listOf(AcademyNavyDeep, AcademyNavy, AcademyNavyDeep))
-    } else {
-        Brush.verticalGradient(listOf(ScholarIvory, ScholarSurfaceWhite, AcademicAmberSoft.copy(alpha = 0.55f)))
-    }
-    val topBadgeBg = if (isDark) Color.White.copy(alpha = 0.07f) else AcademicAmberSoft
-    val topBadgeBorder = if (isDark) Color.White.copy(alpha = 0.12f) else AcademicAmberBright.copy(alpha = 0.45f)
+    val topBadgeBg = if (isDark) AcademyGlassTokens.surfaceColor(true) else AcademicAmberSoft.copy(alpha = 0.85f)
+    val topBadgeBorder = if (isDark) AcademyGlassTokens.borderColor(true, isElevated = true) else AcademicAmberBright.copy(alpha = 0.45f)
     val accentTextColor = if (isDark) AcademicAmberBright else AcademicAmberDark
-    val iconToggleBg = if (isDark) Color.White.copy(alpha = 0.07f) else ScholarSurfaceWhite
-    val iconToggleBorder = if (isDark) Color.White.copy(alpha = 0.12f) else AcademyTheme.semantic.cardBorder
+    val iconToggleBg = AcademyGlassTokens.surfaceColor(isDark, isElevated = true)
+    val iconToggleBorder = AcademyGlassTokens.borderColor(isDark, isElevated = true)
     val iconToggleTint = if (isDark) AcademicAmberBright else AcademyNavy
     val titleColor = if (isDark) Color.White else AcademyNavy
     val subtitleColor = if (isDark) Color.White.copy(alpha = 0.78f) else InkSecondary
-    val cardBg = if (isDark) Color.White.copy(alpha = 0.08f) else ScholarSurfaceWhite
-    val cardBorder = if (isDark) Color.White.copy(alpha = 0.14f) else AcademyTheme.semantic.cardBorder
-    val segBg = if (isDark) AcademyNavyDeep.copy(alpha = 0.7f) else ScholarSurfaceMuted
+    val segBg = if (isDark) AcademyNavyDeep.copy(alpha = 0.72f) else ScholarSurfaceMuted
     val placeholderColor = if (isDark) Color.White.copy(alpha = 0.4f) else InkMuted
     val subtleTextColor = if (isDark) Color.White.copy(alpha = 0.65f) else InkSecondary
     val footerTextColor = if (isDark) Color.White.copy(alpha = 0.45f) else InkMuted
     val dividerColor = if (isDark) Color.White.copy(alpha = 0.18f) else AcademyTheme.semantic.cardBorder
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(bgBrush)
-    ) {
-        // Subtle architectural dot-grid + ambient olive-green orb backdrop
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        AcademicAmberBright.copy(alpha = if (isDark) 0.22f else 0.16f),
-                        AcademicAmber.copy(alpha = if (isDark) 0.08f else 0.04f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.88f, size.height * 0.06f),
-                    radius = size.width * 0.9f
-                ),
-                center = Offset(size.width * 0.88f, size.height * 0.06f),
-                radius = size.width * 0.9f
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        if (isDark) Color.White.copy(alpha = 0.07f) else AcademyNavy.copy(alpha = 0.04f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.1f, size.height * 0.82f),
-                    radius = size.width * 0.85f
-                ),
-                center = Offset(size.width * 0.1f, size.height * 0.82f),
-                radius = size.width * 0.85f
-            )
-            val step = 30.dp.toPx()
-            var x = step * 0.5f
-            while (x < size.width) {
-                var y = step * 0.5f
-                while (y < size.height) {
-                    drawCircle(
-                        color = if (isDark) Color.White.copy(alpha = 0.045f) else AcademyNavy.copy(alpha = 0.05f),
-                        radius = 1.2.dp.toPx(),
-                        center = Offset(x, y)
-                    )
-                    y += step
-                }
-                x += step
-            }
-        }
+    com.example.ui.components.AcademyGradientBackground {
 
         Column(
             modifier = Modifier
@@ -334,12 +283,11 @@ fun AuthScreen(
                 Spacer(Modifier.height(18.dp))
 
                 // Username & Password Auth Card
-                Surface(
+                AcademyGlassCard(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    color = cardBg,
-                    border = BorderStroke(1.dp, cardBorder),
-                    shadowElevation = if (isDark) 0.dp else 2.dp
+                    isElevated = true,
+                    cornerRadius = 22.dp,
+                    enableBlurBacking = true
                 ) {
                     Column(
                         modifier = Modifier.padding(18.dp),

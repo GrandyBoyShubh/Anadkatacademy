@@ -55,6 +55,7 @@ import com.example.data.AcademicStream
 import com.example.data.TestRequest
 import com.example.data.TestRequestStatus
 import com.example.ui.components.AcademyCard
+import com.example.ui.components.ConditionalStreamChipsRow
 import com.example.ui.components.StatusPill
 import com.example.ui.theme.AcademyTheme
 import java.text.SimpleDateFormat
@@ -158,21 +159,12 @@ fun RequestTestUpdateDialog(
                     }
                 }
 
-                if (availableStreams.size > 1) {
-                    Text("Stream", style = MaterialTheme.typography.labelLarge)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        availableStreams.forEach { st ->
-                            FilterChip(
-                                selected = stream == st,
-                                onClick = { stream = st },
-                                label = { Text(st.label) }
-                            )
-                        }
-                    }
-                }
+                ConditionalStreamChipsRow(
+                    grade = grade,
+                    selectedStream = stream,
+                    onStreamChange = { stream = it },
+                    label = "Stream (Class 11–12)"
+                )
 
                 OutlinedTextField(
                     value = testTitle,

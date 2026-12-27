@@ -10,13 +10,13 @@ import {
 import {
   getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, deleteDoc,
   collection, query, where, orderBy, getDocs, onSnapshot, writeBatch,
-  runTransaction, serverTimestamp, Timestamp
+  runTransaction, serverTimestamp, Timestamp, arrayUnion, arrayRemove
 } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
 import { FIREBASE_CONFIG, FIRESTORE_DATABASE_ID, isFirebaseConfigured } from "./firebase-config.js";
 import {
   MAIN_ADMIN_EMAIL, BRANCHES, BOARDS, streamsForGrade,
-  esc, branchLabel, streamLabel, batchDisplayLabel,
+  esc, branchLabel, streamLabel, displayStreamFor, seniorStreamOrNull, batchDisplayLabel,
   normalizeUsername, isValidUsername, usernameToAuthEmail, emailToAdminDocId,
   todayIso, formatInr, formatDisplayDate, computeFeeStatus, computeGradeLabel,
   attendancePercent, sanitizeId, encodeFileToChunks, openBase64Chunks,
@@ -27,6 +27,10 @@ import {
 } from "./data.js";
 import { renderStudentView, studentDockItems } from "./student-ui.js";
 import { renderTeacherView, teacherDockItems } from "./teacher-ui.js";
+import { renderParentView, parentDockItems } from "./parent-ui.js";
+import {
+  renderActivePopupOverlay, todayDayId, safeParseJsonArray, formatRemainingSeconds
+} from "./student-features.js";
 import {
   renderAboutModal, renderNotifModal, renderRazorpaySettingsModal,
   renderDriveBridgeSettingsModal, renderVideoPlayerModal,
@@ -37,7 +41,8 @@ import {
   renderPostUpdateModal, renderEditUpdateModal, renderRequestTestModal,
   renderAddStudentModal, renderStudentDetailModal, renderFollowUpModal,
   renderSolveDoubtModal, renderAddQuestionModal, renderImportQuestionsCsvModal,
-  renderPrintPaperModal
+  renderPrintPaperModal, renderAbsentAlertsSummaryModal,
+  renderUploadPracticePdfModal, renderMessagingGatewayModal
 } from "./modals.js";
 import {
   renderQuizEditorModal, renderQuizResultsModal,
@@ -71,9 +76,13 @@ const state = {
   doubtFilter: "",
   unreadSolutions: 0,
   attBranch: "",
+  attBoard: "ALL",
   attDate: todayIso(),
   attBatchId: "",
   attSubject: "",
+  attSortMode: "NAME",
+  attStreamFilters: {},
+  attExpanded: {},
   attMarks: {},
   dirViewMode: "TABLE",
   dirFilterBranch: "ALL",
@@ -127,6 +136,22 @@ const state = {
   atRiskSearch: "",
   atRiskPerfThreshold: 60,
   atRiskAttThreshold: 75,
+  parentTab: "HOME",
+  parentSubView: null,
+  linkedChildren: [],
+  selectedChildId: null,
+  checkedPapers: [],
+  onlineTests: [],
+  onlineTestSubmissions: [],
+  timetableSlots: [],
+  leaveRequests: [],
+  academyPopups: [],
+  practiceRule: null,
+  dismissedPopupIds: new Set(),
+  ttDay: todayDayId(),
+  activeOnlineTest: null,
+  activeOnlineAnswers: {},
+  activeOnlineRemainingSec: 0,
   modal: null,
   modalPayload: null
 };
@@ -134,9 +159,23 @@ const state = {
 let auth = null;
 let db = null;
 let unsubs = [];
+let parentChildUnsubs = [];
+let onlineTestTimer = null;
 let profileUnsub = null;
 let doubtsSeeded = false;
 let lastDoubtStates = new Map();
+
+function clearParentChildSubs() {
+  parentChildUnsubs.forEach((fn) => { try { fn(); } catch (_) {} });
+  parentChildUnsubs = [];
+}
+
+function clearOnlineTestTimer() {
+  if (onlineTestTimer) {
+    clearInterval(onlineTestTimer);
+    onlineTestTimer = null;
+  }
+}
 
 function applyTheme() {
   document.documentElement.setAttribute("data-theme", state.dark ? "dark" : "light");
@@ -156,6 +195,8 @@ function toast(msg, isError = false) {
 function clearSubs() {
   unsubs.forEach((fn) => { try { fn(); } catch (_) {} });
   unsubs = [];
+  clearParentChildSubs();
+  clearOnlineTestTimer();
   doubtsSeeded = false;
   lastDoubtStates = new Map();
 }
@@ -240,6 +281,7 @@ function renderAuthScreen() {
 
 function renderOnboardingScreen() {
   const isTeacher = state.onboardRole === "TEACHER";
+  const isParent = state.onboardRole === "PARENT";
   const g = Number(state.onboardGrade) || 10;
   appEl.innerHTML = `
     <div class="auth-bg">
@@ -254,8 +296,9 @@ function renderOnboardingScreen() {
         </div>
         <div class="auth-card">
           <div class="auth-seg">
-            <button type="button" class="${!isTeacher ? "active" : ""}" data-act="onboard-role" data-val="STUDENT">Student</button>
-            <button type="button" class="${isTeacher ? "active" : ""}" data-act="onboard-role" data-val="TEACHER">Faculty / Teacher</button>
+            <button type="button" class="${!isTeacher && !isParent ? "active" : ""}" data-act="onboard-role" data-val="STUDENT">Student</button>
+            <button type="button" class="${isParent ? "active" : ""}" data-act="onboard-role" data-val="PARENT">Parent</button>
+            <button type="button" class="${isTeacher ? "active" : ""}" data-act="onboard-role" data-val="TEACHER">Faculty</button>
           </div>
           <form class="col" id="form-onboarding">
             <input class="auth-field" name="displayName" required minlength="2" maxlength="100" placeholder="Full Name" value="${esc(state.user?.displayName || "")}" />
@@ -265,6 +308,10 @@ function renderOnboardingScreen() {
             ${isTeacher ? `
               <input class="auth-field" name="subjects" maxlength="200" placeholder="Subjects taught (e.g., Mathematics, Physics)" />
               <p class="auth-sub" style="font-size:12px">${state.isMainAdmin ? "Verified Admin detected — instant access enabled." : "New faculty accounts require Owner Admin approval."}</p>
+            ` : isParent ? `
+              <input class="auth-field" name="parentPhone" required minlength="10" maxlength="20" placeholder="Parent Phone (10+ digits)" />
+              <input class="auth-field" name="childHint" maxlength="200" placeholder="Child's name / roll number / email (Optional)" />
+              <p class="auth-sub" style="font-size:12px">Your Parent Portal is strictly read-only. An academy admin will link your child's profile after setup.</p>
             ` : `
               <div class="grid-2">
                 <select class="auth-field" name="board">
@@ -274,9 +321,10 @@ function renderOnboardingScreen() {
                   ${[6,7,8,9,10,11,12].map((n) => `<option value="${n}" style="color:#000" ${g === n ? "selected" : ""}>Class ${n}</option>`).join("")}
                 </select>
               </div>
-              <select class="auth-field" name="stream" id="onboard-stream">
-                ${streamsForGrade(g).map((s) => `<option value="${s}" style="color:#000">${esc(streamLabel(s))}</option>`).join("")}
-              </select>
+              ${g >= 11 ? `
+                <select class="auth-field" name="stream" id="onboard-stream">
+                  ${streamsForGrade(g).map((s) => `<option value="${s}" style="color:#000">${esc(streamLabel(s))}</option>`).join("")}
+                </select>` : `<input type="hidden" name="stream" value="FOUNDATION" />`}
               <input class="auth-field" name="studentPhone" required minlength="10" maxlength="20" placeholder="Student Phone (10+ digits)" />
               <input class="auth-field" name="parentPhone" required minlength="10" maxlength="20" placeholder="Parent Phone (10+ digits)" />
               <input class="auth-field" name="rollNumber" maxlength="30" placeholder="Roll Number (Optional)" />
@@ -307,12 +355,32 @@ function renderPendingFacultyScreen(rejected = false) {
     </div>`;
 }
 
-function pageHeading(isTeacher, tab) {
+function pageHeading(isTeacher, tab, isParent = false) {
+  if (isParent) {
+    const pMap = {
+      HOME: "Parent Portal",
+      ACADEMICS: "Child Academics (Read-Only)",
+      FINANCE: "Fees & Receipts",
+      MORE: "More & Notices"
+    };
+    return pMap[tab] || "Parent Portal";
+  }
   const map = {
-    HOME: isTeacher ? "Admin Control Panel" : "Student Dashboard",
+    HOME: isTeacher ? "Command Center" : "Student Dashboard",
+    ACADEMICS: "Academics Hub",
+    CLASSES: "Classes Hub",
+    TESTS_AI: "Tests & AI Hub",
+    INBOX: "Admin Inbox",
+    LEARN: "Learn Hub",
+    MORE: "More & Settings",
     ATTENDANCE: "Attendance Tracker",
-    FEES: isTeacher ? "Students, Fees & Razorpay" : "Tuition Fees & Razorpay",
+    FEES: isTeacher ? "Finance, Fees & Directory" : "Tuition Fees & Razorpay",
     STUDY: "Homework & Exam Results",
+    ONLINE_TESTS: "Online Home Tests",
+    CHECKED_PAPERS: "Checked Papers & Practice",
+    TIMETABLE: "Class Timetable",
+    PERFORMANCE: "Performance Graphs",
+    LEAVE: "Leave Requests",
     TASKS: "Homework, Results & Notices",
     DOUBTS: "Doubts & Video Explanations",
     PAPER_STUDIO: "NCERT Paper Studio",
@@ -322,6 +390,22 @@ function pageHeading(isTeacher, tab) {
   return state.showAskTeacher ? "Ask a Teacher" : (map[tab] || "Anadkat Academy");
 }
 
+function parentHighlightTab(isTeacher, isMainAdmin, tab, isParent = false) {
+  if (isParent) return tab;
+  if (isTeacher) {
+    if (isMainAdmin) {
+      if (["ATTENDANCE", "TASKS", "DOUBTS", "PAPER_STUDIO", "AI_CHECKER"].includes(tab)) return "ACADEMICS";
+      return tab;
+    }
+    if (["ATTENDANCE", "TASKS"].includes(tab)) return "CLASSES";
+    if (["DOUBTS", "PAPER_STUDIO", "AI_CHECKER"].includes(tab)) return "TESTS_AI";
+    return tab;
+  }
+  if (["ATTENDANCE", "STUDY", "ONLINE_TESTS", "CHECKED_PAPERS", "TIMETABLE", "PERFORMANCE"].includes(tab)) return "LEARN";
+  if (["FEES", "ALERTS", "LEAVE"].includes(tab)) return "MORE";
+  return tab;
+}
+
 function renderSidebarNav(navItems, activeTab) {
   const sections = [...new Set(navItems.map((i) => i.section || "MENU"))];
   return sections.map((sec) => {
@@ -329,7 +413,7 @@ function renderSidebarNav(navItems, activeTab) {
     return `
       <div class="sb-section-lbl">${esc(sec)}</div>
       ${items.map((it) => `
-        <button class="sb-btn ${activeTab === it.id ? "active" : ""}" data-nav="${esc(it.id)}">
+        <button class="sb-btn ${activeTab === it.id ? "active" : ""}" data-nav="${esc(it.id)}" ${it.tag ? `data-testid="${esc(it.tag)}"` : ""}>
           <span style="font-size:16px">${it.icon}</span>
           <span>${esc(it.label)}</span>
           ${it.badge > 0 ? `<span class="sb-btn-badge">${it.badge}</span>` : ""}
@@ -352,29 +436,61 @@ function render() {
     renderPendingFacultyScreen(state.profile.roleStatus === "REJECTED"); renderModal(); return;
   }
 
-  const isTeacher = state.profile.role === "TEACHER" || state.isMainAdmin;
-  const activeTab = isTeacher ? state.teacherTab : state.studentTab;
+  const isParent = state.profile.role === "PARENT" && !state.isMainAdmin;
+  const isTeacher = !isParent && (state.profile.role === "TEACHER" || state.isMainAdmin);
+  if (isParent && (!state.linkedChildren || state.linkedChildren.length === 0)) {
+    appEl.innerHTML = `
+      <main class="main-pane" style="min-height:100vh">
+        <div class="content-max col-lg">${renderParentView(state)}</div>
+      </main>`;
+    renderModal();
+    return;
+  }
+  const activeTab = isParent ? state.parentTab : isTeacher ? state.teacherTab : state.studentTab;
   const pendingDoubts = state.doubts.filter((d) => d.status === "PENDING").length;
   const pendingOnline = state.onlinePaymentLogs.filter((l) => l.status === "PENDING_ADMIN_CONFIRM").length;
-  const navItems = isTeacher
-    ? teacherDockItems(state.isMainAdmin, pendingDoubts, pendingOnline)
-    : studentDockItems(state.unreadSolutions);
-  const content = isTeacher ? renderTeacherView(state) : renderStudentView(state);
-  const roleLabel = state.isPrimaryAdmin ? "Owner Admin" : state.isMainAdmin ? "Co-Admin" : isTeacher ? "Faculty" : "Student";
+  const absentAlertsCount = isParent
+    ? (state.pushAlerts || []).filter((a) => a.type === "ATTENDANCE_ALERT").length
+    : 0;
+  const navItems = isParent
+    ? parentDockItems(absentAlertsCount)
+    : isTeacher
+      ? teacherDockItems(state.isMainAdmin, pendingDoubts, pendingOnline)
+      : studentDockItems(state.unreadSolutions);
+  const teacherBackMeta = isTeacher && !state.showLectureQuizzes && !state.showAtRisk
+    ? ({
+        ATTENDANCE: { parent: state.isMainAdmin ? "ACADEMICS" : "CLASSES", label: state.isMainAdmin ? "Academics" : "Classes", title: "Attendance" },
+        TASKS: { parent: state.isMainAdmin ? "ACADEMICS" : "CLASSES", label: state.isMainAdmin ? "Academics" : "Classes", title: "HW, Results & Updates" },
+        DOUBTS: { parent: state.isMainAdmin ? "ACADEMICS" : "TESTS_AI", label: state.isMainAdmin ? "Academics" : "Tests & AI", title: "Student Doubts Inbox" },
+        PAPER_STUDIO: { parent: state.isMainAdmin ? "ACADEMICS" : "TESTS_AI", label: state.isMainAdmin ? "Academics" : "Tests & AI", title: "NCERT Paper Studio" },
+        AI_CHECKER: { parent: state.isMainAdmin ? "ACADEMICS" : "TESTS_AI", label: state.isMainAdmin ? "Academics" : "Tests & AI", title: "AI Test Checker" }
+      })[activeTab]
+    : null;
+  const teacherBackHtml = teacherBackMeta
+    ? `<div class="hub-back-bar"><button type="button" class="hub-back-btn" data-nav="${esc(teacherBackMeta.parent)}">← ${esc(teacherBackMeta.label)}</button><span class="hub-back-title">${esc(teacherBackMeta.title)}</span></div>`
+    : "";
+  const content = isParent
+    ? renderParentView(state)
+    : isTeacher
+      ? teacherBackHtml + renderTeacherView(state)
+      : renderStudentView(state);
+  const roleLabel = state.isPrimaryAdmin ? "Owner Admin" : state.isMainAdmin ? "Co-Admin" : isParent ? "Parent" : isTeacher ? "Faculty" : "Student";
   const initial = (state.profile.displayName || "A").trim().charAt(0).toUpperCase();
 
-  // Keep mobile floating dock concise (max 6 items so iPhone fits cleanly)
-  const dockItems = navItems.slice(0, 6);
+  // Highlight parent hub tab when viewing deep sub-screens
+  const highlightedTab = parentHighlightTab(isTeacher, state.isMainAdmin, activeTab, isParent);
+  const dockItems = navItems.slice(0, 5);
   const dockHtml = dockItems.map((it) => {
-    const active = activeTab === it.id;
+    const active = highlightedTab === it.id;
     return `
-      <button class="dock-btn ${active ? "active" : ""}" data-nav="${esc(it.id)}" aria-label="${esc(it.label)}">
+      <button class="dock-btn ${active ? "active" : ""}" data-nav="${esc(it.id)}" aria-label="${esc(it.label)}" ${it.tag ? `data-testid="${esc(it.tag)}"` : ""}>
         <span style="font-size:16px">${it.icon}</span>
         ${active ? `<span>${esc(it.label.split(" ")[0])}</span>` : ""}
         ${active && it.badge > 0 ? `<span class="dock-badge-num">${it.badge}</span>` : ""}
         ${!active && it.badge > 0 ? `<span class="dock-badge-dot"></span>` : ""}
       </button>`;
   }).join("");
+  const popupOverlayHtml = !isTeacher ? renderActivePopupOverlay(state) : "";
 
   appEl.innerHTML = `
     <div class="shell">
@@ -386,7 +502,7 @@ function render() {
             <div class="sb-role-pill">${esc(roleLabel)}</div>
           </div>
         </div>
-        <nav class="sb-nav">${renderSidebarNav(navItems, activeTab)}</nav>
+        <nav class="sb-nav">${renderSidebarNav(navItems, highlightedTab)}</nav>
         <div class="sb-footer">
           <div class="sb-user">
             <div class="sb-avatar">${esc(initial)}</div>
@@ -405,7 +521,7 @@ function render() {
       <div class="main-col">
         <header class="desktop-topbar">
           <div class="topbar-title-wrap">
-            <h2>${esc(pageHeading(isTeacher, activeTab))}</h2>
+            <h2>${esc(pageHeading(isTeacher, activeTab, isParent))}</h2>
             <span class="subtle">${esc(branchLabel(state.profile.branch, false))} • Synced live with Android & iOS</span>
           </div>
           ${isTeacher && state.isMainAdmin ? `<input class="topbar-search" id="global-stu-search" placeholder="Quick search student…" value="${esc(state.dirSearch || "")}" />` : ""}
@@ -424,7 +540,7 @@ function render() {
       <div class="floating-dock-wrap">
         <nav class="floating-dock" aria-label="Bottom Navigation">${dockHtml}</nav>
       </div>
-    </div>`;
+    </div>${popupOverlayHtml}`;
   renderModal();
 }
 
@@ -465,6 +581,9 @@ function renderModal() {
   else if (m === "PRINT_PAPER") html = renderPrintPaperModal(state);
   else if (m === "QUIZ_EDITOR") html = renderQuizEditorModal(state);
   else if (m === "QUIZ_RESULTS" && p?.quizId) html = renderQuizResultsModal(state, p.quizId);
+  else if (m === "ABSENT_ALERTS_SUMMARY") html = renderAbsentAlertsSummaryModal(p);
+  else if (m === "UPLOAD_PRACTICE_PDF" && p) html = renderUploadPracticePdfModal(p);
+  else if (m === "MESSAGING_GATEWAY") html = renderMessagingGatewayModal();
   modalRoot.innerHTML = html;
 }
 
@@ -493,11 +612,54 @@ function handleDoubtSnapshot(docs, isTeacher) {
   doubtsSeeded = true;
 }
 
+function subscribeParentChildData(child) {
+  clearParentChildSubs();
+  if (!child || !child.ownerUid) {
+    state.attendance = [];
+    state.payments = [];
+    state.results = [];
+    state.submissions = [];
+    state.checkedPapers = [];
+    render();
+    return;
+  }
+  const ownerUid = child.ownerUid;
+  const subChild = (q, onData) => {
+    const u = onSnapshot(q, onData, (err) => console.warn("Parent child sub:", err?.message));
+    parentChildUnsubs.push(u);
+  };
+  subChild(query(collection(db, "attendance"), where("studentOwnerUid", "==", ownerUid)), (snap) => {
+    state.attendance = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    render();
+  });
+  subChild(query(collection(db, "feePayments"), where("studentOwnerUid", "==", ownerUid)), (snap) => {
+    state.payments = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => tsMillis(b.paidAt) - tsMillis(a.paidAt));
+    render();
+  });
+  subChild(query(collection(db, "homeworkSubmissions"), where("studentOwnerUid", "==", ownerUid)), (snap) => {
+    state.submissions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    render();
+  });
+  subChild(query(collection(db, "testResults"), where("studentOwnerUid", "==", ownerUid)), (snap) => {
+    state.results = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => String(a.examDate || "").localeCompare(String(b.examDate || "")));
+    render();
+  });
+  subChild(query(collection(db, "checkedPapers"), where("studentOwnerUid", "==", ownerUid)), (snap) => {
+    state.checkedPapers = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
+    render();
+  });
+}
+
 function startDataListeners(user) {
   clearSubs();
   const profile = state.profile;
   if (!profile || !profile.profileComplete) return;
-  const isTeacher = profile.role === "TEACHER" || state.isMainAdmin;
+  const isParent = profile.role === "PARENT" && !state.isMainAdmin;
+  const isTeacher = !isParent && (profile.role === "TEACHER" || state.isMainAdmin);
   if (isTeacher && !state.isMainAdmin && profile.roleStatus !== "APPROVED") return;
 
   // Shared public Razorpay bridge config (no secret)
@@ -620,6 +782,42 @@ function startDataListeners(user) {
         render();
       });
     }
+  } else if (isParent) {
+    safeSub(query(collection(db, "students"), where("parentOwnerUid", "==", user.uid)), (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => String(a.fullName).localeCompare(String(b.fullName)));
+      state.linkedChildren = list;
+      const prevId = state.selectedChildId;
+      const activeChild = list.find((c) => c.id === prevId) || list[0] || null;
+      state.selectedChildId = activeChild?.id || null;
+      state.student = activeChild;
+      if (activeChild?.id !== prevId || parentChildUnsubs.length === 0) {
+        subscribeParentChildData(activeChild);
+      }
+      render();
+    });
+    safeSub(query(collection(db, "pushNotifications"), where("targetParentUid", "==", user.uid)), (snap) => {
+      state.pushAlerts = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
+      render();
+    });
+    safeSub(collection(db, "timetableSlots"), (snap) => {
+      state.timetableSlots = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    });
+    safeSub(query(collection(db, "leaveRequests"), where("applicantUid", "==", user.uid)), (snap) => {
+      state.leaveRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
+      render();
+    });
+    safeSub(collection(db, "academyPopups"), (snap) => {
+      state.academyPopups = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    });
+    safeSub(doc(db, "academyConfig", "practiceRule"), (snap) => {
+      state.practiceRule = snap.exists() ? snap.data() : null;
+      render();
+    });
   } else {
     safeSub(query(collection(db, "students"), where("ownerUid", "==", user.uid)), (snap) => {
       state.student = snap.docs[0] ? { id: snap.docs[0].id, ...snap.docs[0].data() } : null;
@@ -662,6 +860,37 @@ function startDataListeners(user) {
     });
     safeSub(query(collection(db, "quizAttempts"), where("studentOwnerUid", "==", user.uid)), (snap) => {
       state.quizAttempts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    });
+    safeSub(query(collection(db, "checkedPapers"), where("studentOwnerUid", "==", user.uid)), (snap) => {
+      state.checkedPapers = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
+      render();
+    });
+    safeSub(collection(db, "onlineTests"), (snap) => {
+      state.onlineTests = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
+      render();
+    });
+    safeSub(query(collection(db, "onlineTestSubmissions"), where("studentOwnerUid", "==", user.uid)), (snap) => {
+      state.onlineTestSubmissions = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    });
+    safeSub(collection(db, "timetableSlots"), (snap) => {
+      state.timetableSlots = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    });
+    safeSub(query(collection(db, "leaveRequests"), where("applicantUid", "==", user.uid)), (snap) => {
+      state.leaveRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
+      render();
+    });
+    safeSub(collection(db, "academyPopups"), (snap) => {
+      state.academyPopups = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    });
+    safeSub(doc(db, "academyConfig", "practiceRule"), (snap) => {
+      state.practiceRule = snap.exists() ? snap.data() : null;
       render();
     });
   }
@@ -709,17 +938,73 @@ function buildReportCard(stu, resList) {
   );
 }
 
-async function queuePush({ type, title, message, targetScope = "STUDENT", student = null, branch = null, board = null, grade = null }) {
+async function queuePush({
+  type, title, message, targetScope = "STUDENT", student = null,
+  branch = null, board = null, grade = null,
+  targetParentUid = null, parentPhone = null, dispatchChannel = null, gatewayStatus = null
+}) {
   const data = {
     type, title: title.slice(0, 120), message: message.slice(0, 1000), targetScope,
     senderUid: state.user.uid, senderName: (state.profile.displayName || "Faculty").slice(0, 100),
     status: "QUEUED", createdAt: serverTimestamp()
   };
   if (student) { data.targetStudentOwnerUid = student.ownerUid; data.targetStudentId = student.id; }
+  if (targetParentUid) data.targetParentUid = String(targetParentUid).slice(0, 128);
+  if (parentPhone) data.parentPhone = String(parentPhone).slice(0, 20);
+  if (dispatchChannel) data.dispatchChannel = String(dispatchChannel).slice(0, 40);
+  if (gatewayStatus) data.gatewayStatus = String(gatewayStatus).slice(0, 40);
   if (branch) data.targetBranch = branch;
   if (board) data.targetBoard = board;
   if (grade != null) data.targetGrade = Number(grade);
   await addDoc(collection(db, "pushNotifications"), data);
+}
+
+async function submitActiveOnlineTest(submitReason = "MANUAL") {
+  const test = state.activeOnlineTest;
+  if (!test) return;
+  clearOnlineTestTimer();
+  const qs = safeParseJsonArray(test.questionsJson);
+  const ans = { ...(state.activeOnlineAnswers || {}) };
+  let autoScore = 0;
+  let maxMarks = 0;
+  qs.forEach((q, idx) => {
+    const qid = q.id || `q${idx + 1}`;
+    const qMarks = Number(q.marks) || 1;
+    maxMarks += qMarks;
+    const isMcq = q.type === "MCQ" || (Array.isArray(q.options) && q.options.length > 0);
+    if (isMcq && q.correctIndex !== undefined && String(ans[qid]) === String(q.correctIndex)) {
+      autoScore += qMarks;
+    }
+  });
+  const safeMax = maxMarks > 0 ? maxMarks : (Number(test.totalMarks) || 1);
+  const pct = Math.round((autoScore / safeMax) * 100);
+  const subId = sanitizeId(`${test.id}_${state.user.uid}`);
+  try {
+    await setDoc(doc(db, "onlineTestSubmissions", subId), {
+      testId: test.id,
+      testTitle: test.title || "Online Test",
+      subject: test.subject || "General",
+      studentId: state.student?.id || state.user.uid,
+      studentOwnerUid: state.user.uid,
+      studentName: state.profile.displayName || "Student",
+      answersJson: JSON.stringify(ans),
+      autoScore,
+      totalScore: autoScore,
+      maxMarks: safeMax,
+      percentage: pct,
+      status: "SUBMITTED",
+      submitReason,
+      submittedAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    state.activeOnlineTest = null;
+    state.activeOnlineAnswers = {};
+    state.activeOnlineRemainingSec = 0;
+    toast(submitReason === "TIME_EXPIRED" ? "Time expired! Online test auto-submitted." : "Online test submitted!");
+    render();
+  } catch (err) {
+    toast(err.message || "Could not submit online test.", true);
+  }
 }
 
 async function startRazorpayCheckout(amountInr, installmentLabel) {
@@ -867,13 +1152,18 @@ document.addEventListener("click", async (e) => {
   const navBtn = e.target.closest("[data-nav]");
   if (navBtn) {
     const dest = navBtn.dataset.nav;
-    const isTeacher = state.profile?.role === "TEACHER" || state.isMainAdmin;
-    if (isTeacher) {
+    const isParent = state.profile?.role === "PARENT" && !state.isMainAdmin;
+    const isTeacher = !isParent && (state.profile?.role === "TEACHER" || state.isMainAdmin);
+    if (isParent) {
+      state.parentTab = dest;
+      state.parentSubView = null;
+    } else if (isTeacher) {
       state.teacherTab = dest;
       if (navBtn.dataset.sub) state.tasksSubTab = navBtn.dataset.sub;
     } else {
       state.studentTab = dest;
       state.showAskTeacher = false;
+      state.showLectureQuizzes = false;
       if (dest === "ALERTS") state.unreadSolutions = 0;
     }
     render();
@@ -1028,6 +1318,111 @@ document.addEventListener("click", async (e) => {
     if (act === "open-followup") { state.modal = "FOLLOW_UP"; state.modalPayload = state.doubts.find((x) => x.id === id); renderModal(); return; }
     if (act === "withdraw-doubt") {
       if (confirm("Withdraw this pending doubt?")) { await deleteDoc(doc(db, "teacherDoubts", id)); toast("Doubt withdrawn."); }
+      return;
+    }
+
+    // New iOS Student parity, Parent Portal & Messaging Gateway actions
+    if (act === "open-messaging-gateway") { state.modal = "MESSAGING_GATEWAY"; renderModal(); return; }
+    if (act === "tt-day") { state.ttDay = val || todayDayId(); render(); return; }
+    if (act === "dismiss-popup") {
+      if (id) {
+        state.dismissedPopupIds.add(id);
+        if (el.dataset.freq === "ONCE_PER_USER") {
+          try { localStorage.setItem(`popup_seen_${state.user?.uid}_${id}`, "1"); } catch (_) {}
+        }
+        render();
+      }
+      return;
+    }
+    if (act === "open-practice-upload") {
+      const paper = state.checkedPapers.find((p) => p.id === id);
+      if (paper) { state.modal = "UPLOAD_PRACTICE_PDF"; state.modalPayload = paper; renderModal(); }
+      return;
+    }
+    if (act === "ot-start") {
+      const test = state.onlineTests.find((t) => t.id === id);
+      if (!test) return;
+      if (!confirm(`Start "${test.title}"? You will have ${Number(test.durationMinutes) || 30} minutes once started.`)) return;
+      clearOnlineTestTimer();
+      state.activeOnlineTest = test;
+      state.activeOnlineAnswers = {};
+      state.activeOnlineRemainingSec = Math.max(60, (Number(test.durationMinutes) || 30) * 60);
+      onlineTestTimer = setInterval(() => {
+        if (!state.activeOnlineTest) { clearOnlineTestTimer(); return; }
+        state.activeOnlineRemainingSec -= 1;
+        const badge = document.getElementById("online-test-timer");
+        if (badge) {
+          badge.textContent = `⏱ ${formatRemainingSeconds(state.activeOnlineRemainingSec)}`;
+          badge.className = `timer-badge${state.activeOnlineRemainingSec < 120 ? " danger" : ""}`;
+        }
+        if (state.activeOnlineRemainingSec <= 0) {
+          submitActiveOnlineTest("TIME_EXPIRED");
+        }
+      }, 1000);
+      render();
+      return;
+    }
+    if (act === "ot-pick" && state.activeOnlineTest) {
+      state.activeOnlineAnswers[el.dataset.qid] = val;
+      render();
+      return;
+    }
+    if (act === "ot-cancel") {
+      if (confirm("Exit this online test without submitting?")) {
+        clearOnlineTestTimer();
+        state.activeOnlineTest = null;
+        state.activeOnlineAnswers = {};
+        state.activeOnlineRemainingSec = 0;
+        render();
+      }
+      return;
+    }
+    if (act === "ot-submit") {
+      if (confirm("Submit your online test answers now?")) {
+        await submitActiveOnlineTest("MANUAL");
+      }
+      return;
+    }
+    if (act === "parent-select-child") {
+      const child = state.linkedChildren.find((c) => c.id === id);
+      if (child) {
+        state.selectedChildId = child.id;
+        state.student = child;
+        subscribeParentChildData(child);
+        render();
+      }
+      return;
+    }
+    if (act === "parent-sub") { state.parentSubView = val || null; render(); window.scrollTo(0, 0); return; }
+    if (act === "parent-go") {
+      state.parentTab = el.dataset.tab || "HOME";
+      state.parentSubView = el.dataset.sub || null;
+      render();
+      window.scrollTo(0, 0);
+      return;
+    }
+    if (act === "copy-text") {
+      if (val) {
+        try { await navigator.clipboard?.writeText(val); toast("Copied!"); }
+        catch (_) { toast("Copy manually from the box.", true); }
+      }
+      return;
+    }
+    if (act === "unlink-parent") {
+      const stu = state.students.find((s) => s.id === id);
+      if (!stu || !stu.parentOwnerUid) return;
+      if (!confirm(`Unlink the Parent Portal account from ${stu.fullName}?`)) return;
+      const oldUid = stu.parentOwnerUid;
+      await updateDoc(doc(db, "students", stu.id), { parentOwnerUid: "", parentEmail: "", updatedAt: serverTimestamp() });
+      try {
+        await updateDoc(doc(db, "users", oldUid), {
+          linkedStudentIds: arrayRemove(stu.id),
+          linkedStudentOwnerUids: arrayRemove(stu.ownerUid),
+          updatedAt: serverTimestamp()
+        });
+      } catch (_) {}
+      toast("Parent account unlinked.");
+      renderModal();
       return;
     }
 
@@ -1204,24 +1599,106 @@ document.addEventListener("click", async (e) => {
     if (act === "close-quiz-result") { state.quizResultView = null; render(); return; }
 
     if (act === "att-branch") { state.attBranch = val; state.attBatchId = ""; state.attMarks = {}; render(); return; }
+    if (act === "att-sort") { state.attSortMode = val || "NAME"; render(); return; }
+    if (act === "att-toggle-sec") {
+      const g = Number(el.dataset.grade);
+      state.attExpanded = { ...(state.attExpanded || {}), [g]: (state.attExpanded?.[g] !== false) ? false : true };
+      render(); return;
+    }
+    if (act === "att-sec-stream") {
+      const g = Number(el.dataset.grade);
+      state.attStreamFilters = { ...(state.attStreamFilters || {}), [g]: val || "ALL" };
+      render(); return;
+    }
+    if (act === "att-sec-all") {
+      const g = Number(el.dataset.grade);
+      const selBranch = state.attBranch || state.profile.branch || "GGC";
+      const selBoard = state.attBoard || "ALL";
+      const selBatchId = state.attBatchId || "";
+      const selectedBatch = selBatchId ? state.batches.find((b) => b.id === selBatchId) : null;
+      const stFilter = state.attStreamFilters?.[g] || "ALL";
+      const list = state.students.filter((s) => {
+        if (s.branch !== selBranch || Number(s.grade) !== g) return false;
+        if (selBoard !== "ALL" && s.board !== selBoard) return false;
+        if (selectedBatch && s.batchId !== selBatchId && Number(selectedBatch.grade) !== Number(s.grade)) return false;
+        if (g >= 11 && stFilter !== "ALL") {
+          const norm = seniorStreamOrNull(g, s.stream);
+          return stFilter === "UNASSIGNED" ? !norm : norm === stFilter;
+        }
+        return true;
+      });
+      list.forEach((s) => { state.attMarks[s.id] = val === "PRESENT" ? "PRESENT" : "ABSENT"; });
+      render(); return;
+    }
     if (act === "att-all") {
       const selBranch = state.attBranch || state.profile.branch || "GGC";
-      const list = state.students.filter((s) => s.branch === selBranch && (!state.attBatchId || s.batchId === state.attBatchId || state.batches.find((b) => b.id === state.attBatchId)?.grade === s.grade));
-      list.forEach((s) => { state.attMarks[s.id] = val; });
+      const selBoard = state.attBoard || "ALL";
+      const selectedBatch = state.attBatchId ? state.batches.find((b) => b.id === state.attBatchId) : null;
+      const list = state.students.filter((s) =>
+        s.branch === selBranch &&
+        (selBoard === "ALL" || s.board === selBoard) &&
+        (!selectedBatch || s.batchId === state.attBatchId || Number(selectedBatch.grade) === Number(s.grade))
+      );
+      list.forEach((s) => { state.attMarks[s.id] = val === "PRESENT" ? "PRESENT" : "ABSENT"; });
+      render(); return;
+    }
+    if (act === "toggle-att-present") {
+      const sid = el.dataset.sid;
+      const selDate = state.attDate || todayIso();
+      const existing = state.attendance.find((a) => a.studentId === sid && a.date === selDate)?.status;
+      const currentlyPresent = Object.prototype.hasOwnProperty.call(state.attMarks, sid)
+        ? state.attMarks[sid] === "PRESENT"
+        : existing === "PRESENT";
+      state.attMarks[sid] = currentlyPresent ? "ABSENT" : "PRESENT";
       render(); return;
     }
     if (act === "mark-att") { state.attMarks[el.dataset.sid] = val; render(); return; }
     if (act === "save-attendance") {
       const selBranch = state.attBranch || state.profile.branch || "GGC";
+      const selBoard = state.attBoard || "ALL";
       const selDate = state.attDate || todayIso();
       const selBatchId = state.attBatchId || (state.batches.find((b) => b.branch === selBranch)?.id || "general");
+      const selectedBatch = state.attBatchId ? state.batches.find((b) => b.id === state.attBatchId) : null;
       const subject = (document.getElementById("att-subject")?.value || state.attSubject || "Regular Class").trim();
-      const list = state.students.filter((s) => s.branch === selBranch && (!state.attBatchId || s.batchId === state.attBatchId || state.batches.find((b) => b.id === state.attBatchId)?.grade === s.grade));
+      const list = state.students.filter((s) => {
+        if (s.branch !== selBranch) return false;
+        if (selBoard !== "ALL" && s.board !== selBoard) return false;
+        if (selectedBatch && s.batchId !== state.attBatchId && Number(selectedBatch.grade) !== Number(s.grade)) return false;
+        const g = Number(s.grade);
+        const stFilter = state.attStreamFilters?.[g] || "ALL";
+        if (g >= 11 && stFilter !== "ALL") {
+          const norm = seniorStreamOrNull(g, s.stream);
+          return stFilter === "UNASSIGNED" ? !norm : norm === stFilter;
+        }
+        return true;
+      });
+      if (!list.length) { toast("No students selected to save.", true); return; }
+      const getStatus = (s) => {
+        if (Object.prototype.hasOwnProperty.call(state.attMarks, s.id)) {
+          return state.attMarks[s.id] === "PRESENT" ? "PRESENT" : "ABSENT";
+        }
+        const existing = state.attendance.find((a) => a.studentId === s.id && a.date === selDate)?.status;
+        return existing === "PRESENT" ? "PRESENT" : "ABSENT";
+      };
+      const presentCnt = list.filter((s) => getStatus(s) === "PRESENT").length;
+      const absentCnt = list.length - presentCnt;
+      const summaryLines = [6, 7, 8, 9, 10, 11, 12].map((g) => {
+        const grp = list.filter((s) => Number(s.grade) === g);
+        if (!grp.length) return "";
+        const gp = grp.filter((s) => getStatus(s) === "PRESENT").length;
+        const stF = state.attStreamFilters?.[g] || "ALL";
+        const gLbl = g >= 11 && stF !== "ALL" ? `Class ${g} – ${stF === "UNASSIGNED" ? "Unassigned" : streamLabel(stF)}` : `Class ${g}`;
+        return `• ${gLbl}: ${gp} Present, ${grp.length - gp} Absent`;
+      }).filter(Boolean).join("\n");
+      if (!confirm(`Save attendance for ${formatDisplayDate(selDate)}?\n\n${summaryLines}\n\nTotal: ${presentCnt} Present, ${absentCnt} Absent.\nUnmarked students will be saved as Absent.`)) {
+        return;
+      }
       let absents = 0;
+      const absentAlertItems = [];
       for (const s of list) {
         const recId = sanitizeId(`${selDate}_${selBatchId}_${s.id}`);
         const prev = state.attendance.find((a) => a.id === recId);
-        const status = state.attMarks[s.id] || prev?.status || "PRESENT";
+        const status = getStatus(s);
         await setDoc(doc(db, "attendance", recId), {
           batchId: selBatchId, studentId: s.id, studentOwnerUid: s.ownerUid, studentName: s.fullName,
           rollNumber: s.rollNumber || "", date: selDate, status, subject, markedByUid: state.user.uid, updatedAt: serverTimestamp()
@@ -1233,13 +1710,37 @@ document.addEventListener("click", async (e) => {
           if (prev.status !== "ABSENT" && status === "ABSENT") p = Math.max(0, p - 1);
         }
         await updateDoc(doc(db, "students", s.id), { attendancePresent: p, attendanceTotal: t, updatedAt: serverTimestamp() });
-        if (status === "ABSENT" && (!prev || prev.status !== "ABSENT")) {
+        if ((status === "ABSENT" || status === "LATE") && (!prev || prev.status !== status)) {
           absents += 1;
-          await queuePush({ type: "ATTENDANCE_ALERT", title: "Absent Marked", message: `${s.fullName} was marked ABSENT on ${formatDisplayDate(selDate)} (${subject}).`, student: s });
+          const alertMsg = `${s.fullName} was marked ${status} on ${formatDisplayDate(selDate)} (${subject}).`;
+          await queuePush({
+            type: "ATTENDANCE_ALERT",
+            title: status === "LATE" ? "Late Marked" : "Absent Marked",
+            message: alertMsg,
+            student: s,
+            targetParentUid: s.parentOwnerUid || null,
+            parentPhone: s.parentPhone || null,
+            dispatchChannel: "IN_APP_AND_GATEWAY_READY",
+            gatewayStatus: "GATEWAY_NOT_CONFIGURED"
+          });
+          absentAlertItems.push({
+            studentId: s.id,
+            studentName: s.fullName,
+            status,
+            message: alertMsg,
+            parentPhone: s.parentPhone || "",
+            parentLinked: Boolean(s.parentOwnerUid)
+          });
         }
       }
       state.attMarks = {};
-      toast(`Attendance saved for ${list.length} student(s).${absents ? ` ${absents} alert(s) queued.` : ""}`); return;
+      toast(`Saved: ${presentCnt} Present, ${absentCnt} Absent.${absents ? ` ${absents} alert(s) queued.` : ""}`);
+      if (absentAlertItems.length > 0) {
+        state.modal = "ABSENT_ALERTS_SUMMARY";
+        state.modalPayload = absentAlertItems;
+        renderModal();
+      }
+      return;
     }
 
     if (act === "dir-view") { state.dirViewMode = val; render(); return; }
@@ -1368,15 +1869,39 @@ document.addEventListener("click", async (e) => {
 // ---------- Delegated Input / Change Events ----------
 document.addEventListener("change", (e) => {
   if (e.target.id === "doubt-subject-select") { state.doubtSubject = e.target.value; render(); }
-  else if (e.target.id === "att-date") { state.attDate = e.target.value; render(); }
+  else if (e.target.id === "att-date") { state.attDate = e.target.value; state.attMarks = {}; render(); }
+  else if (e.target.id === "att-board") { state.attBoard = e.target.value; state.attMarks = {}; render(); }
   else if (e.target.id === "att-batch") { state.attBatchId = e.target.value; state.attMarks = {}; render(); }
   else if (e.target.id === "onboard-grade") { state.onboardGrade = Number(e.target.value); render(); }
   else if (e.target.id === "qb-grade") { state.qbGrade = e.target.value; render(); }
   else if (e.target.id === "qb-subject") { state.qbSubject = e.target.value; render(); }
   else if (e.target.id === "qb-section") { state.qbSection = e.target.value; render(); }
-  else if (e.target.id === "edit-stu-grade" || e.target.id === "batch-grade") {
-    const sel = document.getElementById(e.target.id === "edit-stu-grade" ? "edit-stu-stream" : "batch-stream");
-    if (sel) sel.innerHTML = streamsForGrade(Number(e.target.value)).map((s) => `<option value="${s}">${esc(streamLabel(s))}</option>`).join("");
+  else if (e.target.id === "quiz-grade") {
+    const box = document.getElementById("quiz-stream-box");
+    const g = Number(e.target.value) || 0;
+    if (box) box.style.display = (g === 11 || g === 12) ? "flex" : "none";
+  } else if (e.target.dataset?.streamToggle) {
+    const wrap = document.getElementById(`${e.target.dataset.streamToggle}-stream-wrap`);
+    const g = Number(e.target.value) || 0;
+    if (wrap) wrap.style.display = (g === 11 || g === 12) ? "" : "none";
+  } else if (e.target.name === "targetStreams" && e.target.type === "checkbox") {
+    const container = e.target.closest(".stream-check-grid");
+    if (container) {
+      const boxes = [...container.querySelectorAll('input[name="targetStreams"]')];
+      const allBox = boxes.find((b) => b.value === "ALL");
+      const specifics = boxes.filter((b) => b.value !== "ALL");
+      if (e.target.value === "ALL" && e.target.checked) {
+        specifics.forEach((b) => { b.checked = false; });
+      } else if (e.target.value !== "ALL" && e.target.checked && allBox) {
+        allBox.checked = false;
+      } else if (!boxes.some((b) => b.checked) && allBox) {
+        allBox.checked = true;
+      }
+      if (specifics.length && specifics.every((b) => b.checked) && allBox) {
+        specifics.forEach((b) => { b.checked = false; });
+        allBox.checked = true;
+      }
+    }
   }
 });
 document.addEventListener("input", (e) => {
@@ -1402,6 +1927,24 @@ document.addEventListener("submit", async (e) => {
   e.preventDefault();
   const fd = new FormData(form);
   const g = (k) => String(fd.get(k) || "").trim();
+  const resolveSingleStream = (gradeVal) => {
+    const gn = Number(gradeVal) || 0;
+    if (gn !== 11 && gn !== 12) return "FOUNDATION";
+    const s = g("stream").toUpperCase();
+    return ["SCIENCE", "COMMERCE", "HUMANITIES"].includes(s) ? s : "SCIENCE";
+  };
+  const resolveMultiStreamTargets = (gradeVal) => {
+    const gn = Number(gradeVal) || 0;
+    if (gn !== 11 && gn !== 12) {
+      return { stream: "FOUNDATION", targetStreams: ["FOUNDATION"] };
+    }
+    const picked = fd.getAll("targetStreams").map((v) => String(v).toUpperCase()).filter(Boolean);
+    const specifics = picked.filter((v) => ["SCIENCE", "COMMERCE", "HUMANITIES"].includes(v));
+    if (picked.includes("ALL") || specifics.length === 0 || specifics.length === 3) {
+      return { stream: "ALL", targetStreams: ["ALL"] };
+    }
+    return { stream: specifics.length === 1 ? specifics[0] : "ALL", targetStreams: specifics };
+  };
 
   try {
     if (form.id === "form-auth") {
@@ -1423,6 +1966,7 @@ document.addEventListener("submit", async (e) => {
 
     if (form.id === "form-onboarding") {
       const isTeacher = state.onboardRole === "TEACHER";
+      const isParent = state.onboardRole === "PARENT";
       const name = g("displayName"), branch = g("branch") || "GGC";
       if (isTeacher) {
         const roleStatus = state.isMainAdmin ? "APPROVED" : "PENDING";
@@ -1437,8 +1981,16 @@ document.addEventListener("submit", async (e) => {
           });
         }
         toast(roleStatus === "APPROVED" ? "Faculty portal ready!" : "Request submitted for Admin approval.");
+      } else if (isParent) {
+        await setDoc(doc(db, "users", state.user.uid), {
+          uid: state.user.uid, role: "PARENT", roleStatus: "APPROVED", displayName: name,
+          email: state.user.email || "", branch, parentPhone: g("parentPhone"), childHint: g("childHint") || "",
+          linkedStudentIds: [], linkedStudentOwnerUids: [],
+          profileComplete: true, alertsEnabled: true, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+        });
+        toast("Parent account ready! Awaiting admin link.");
       } else {
-        const board = g("board"), grade = Number(g("grade")) || 10, stream = g("stream") || "FOUNDATION";
+        const board = g("board"), grade = Number(g("grade")) || 10, stream = resolveSingleStream(grade);
         const studentPhone = g("studentPhone"), parentPhone = g("parentPhone"), address = g("address"), rollNumber = g("rollNumber");
         const batch = writeBatch(db);
         batch.set(doc(db, "users", state.user.uid), {
@@ -1585,9 +2137,10 @@ document.addEventListener("submit", async (e) => {
     }
 
     if (form.id === "form-edit-student-profile") {
+      const gradeVal = Number(g("grade"));
       const data = {
         displayName: g("displayName"), branch: g("branch"), board: g("board"),
-        grade: Number(g("grade")), stream: g("stream"), studentPhone: g("studentPhone"),
+        grade: gradeVal, stream: resolveSingleStream(gradeVal), studentPhone: g("studentPhone"),
         parentPhone: g("parentPhone"), rollNumber: g("rollNumber"), address: g("address"), updatedAt: serverTimestamp()
       };
       await updateDoc(doc(db, "users", state.user.uid), data);
@@ -1602,9 +2155,10 @@ document.addEventListener("submit", async (e) => {
     }
 
     if (form.id === "form-edit-student") {
+      const gradeVal = Number(g("grade"));
       await updateDoc(doc(db, "students", g("studentId")), {
         fullName: g("fullName"), branch: g("branch"), board: g("board"),
-        grade: Number(g("grade")), stream: g("stream"), studentPhone: g("studentPhone"),
+        grade: gradeVal, stream: resolveSingleStream(gradeVal), studentPhone: g("studentPhone"),
         parentPhone: g("parentPhone"), rollNumber: g("rollNumber"), address: g("address"), updatedAt: serverTimestamp()
       });
       state.modal = null; renderModal(); toast("Student details updated."); return;
@@ -1619,9 +2173,10 @@ document.addEventListener("submit", async (e) => {
 
     if (form.id === "form-save-batch") {
       const batchId = g("batchId");
+      const gradeVal = Number(g("grade"));
       const data = {
-        name: g("name"), branch: g("branch"), board: g("board"), grade: Number(g("grade")),
-        stream: g("stream"), schedule: g("schedule"), subjects: g("subjects"), updatedAt: serverTimestamp()
+        name: g("name"), branch: g("branch"), board: g("board"), grade: gradeVal,
+        stream: resolveSingleStream(gradeVal), schedule: g("schedule"), subjects: g("subjects"), updatedAt: serverTimestamp()
       };
       if (batchId) await updateDoc(doc(db, "batches", batchId), data);
       else await addDoc(collection(db, "batches"), { ...data, teacherUid: state.user.uid, createdAt: serverTimestamp() });
@@ -1659,9 +2214,11 @@ document.addEventListener("submit", async (e) => {
     if (form.id === "form-create-hw") {
       const file = form.querySelector('input[name="attachment"]')?.files?.[0];
       const encoded = file ? await encodeFileToChunks(file) : null;
+      const gradeVal = Number(g("grade"));
+      const tgt = resolveMultiStreamTargets(gradeVal);
       const ref = await addDoc(collection(db, "homework"), {
         title: g("title"), subject: g("subject"), dueDate: g("dueDate"), board: g("board"),
-        grade: Number(g("grade")), stream: g("stream"), submissionType: g("submissionType"),
+        grade: gradeVal, stream: tgt.stream, targetStreams: tgt.targetStreams, submissionType: g("submissionType"),
         batchId: g("batchId"), instructions: g("instructions"),
         attachmentName: encoded?.fileName || "", attachmentMimeType: encoded?.mimeType || "",
         attachmentSizeBytes: encoded?.sizeBytes || 0, attachmentChunkCount: encoded?.chunks.length || 0,
@@ -1709,9 +2266,11 @@ document.addEventListener("submit", async (e) => {
     }
 
     if (form.id === "form-post-update") {
+      const gradeVal = Number(g("targetGrade"));
+      const tgt = gradeVal === 0 ? { stream: "ALL", targetStreams: ["ALL"] } : resolveMultiStreamTargets(gradeVal);
       await addDoc(collection(db, "examUpdates"), {
         title: g("title"), category: g("category"), examDate: g("examDate"),
-        targetBoard: g("targetBoard"), targetGrade: Number(g("targetGrade")), targetStream: g("targetStream"),
+        targetBoard: g("targetBoard"), targetGrade: gradeVal, targetStream: tgt.stream, targetStreams: tgt.targetStreams,
         message: g("message"), important: fd.get("important") === "1",
         authorUid: state.user.uid, authorName: state.profile.displayName, createdAt: serverTimestamp()
       });
@@ -1727,10 +2286,11 @@ document.addEventListener("submit", async (e) => {
     }
 
     if (form.id === "form-request-test") {
+      const gradeVal = Number(g("grade"));
       await addDoc(collection(db, "testRequests"), {
         requesterUid: state.user.uid, requesterName: state.profile.displayName,
         testTitle: g("testTitle"), subject: g("subject"), proposedDate: g("proposedDate"),
-        branch: g("branch"), board: g("board"), grade: Number(g("grade")), stream: g("stream"),
+        branch: g("branch"), board: g("board"), grade: gradeVal, stream: resolveSingleStream(gradeVal),
         message: g("message"), status: "PENDING", createdAt: serverTimestamp(), updatedAt: serverTimestamp()
       });
       state.modal = null; renderModal(); toast("Request sent to Admin!"); return;
@@ -1739,9 +2299,10 @@ document.addEventListener("submit", async (e) => {
     if (form.id === "form-add-student") {
       const ref = doc(collection(db, "students"));
       const fee = Math.max(0, Math.round(Number(g("totalAnnualFee")) || 0));
+      const gradeVal = Number(g("grade"));
       await setDoc(ref, {
         ownerUid: `manual_${ref.id}`, fullName: g("fullName"), branch: g("branch"), board: g("board"),
-        grade: Number(g("grade")), stream: g("stream"), studentPhone: g("studentPhone"), parentPhone: g("parentPhone"),
+        grade: gradeVal, stream: resolveSingleStream(gradeVal), studentPhone: g("studentPhone"), parentPhone: g("parentPhone"),
         address: g("address"), totalAnnualFee: fee, paidFee: 0, feeStatus: "PENDING",
         attendancePresent: 0, attendanceTotal: 0, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
       });
@@ -1852,13 +2413,16 @@ document.addEventListener("submit", async (e) => {
         toast("Fill in every question prompt and at least 2 options.", true); return;
       }
       const totalMarks = cleanQuestions.reduce((s, q) => s + q.marks, 0);
+      const gradeVal = Number(g("grade")) || 10;
+      const tgt = resolveMultiStreamTargets(gradeVal);
       await addDoc(collection(db, "lectureQuizzes"), {
         title: title.slice(0, 120),
         subject: subject.slice(0, 60),
         instructions: g("instructions").slice(0, 1000),
         board: g("board") || "CBSE",
-        grade: Number(g("grade")) || 10,
-        stream: (Number(g("grade")) <= 10 ? "FOUNDATION" : (g("stream") || "SCIENCE")),
+        grade: gradeVal,
+        stream: tgt.stream,
+        targetStreams: tgt.targetStreams,
         branch: g("branch") || "ALL",
         durationMinutes,
         availableUntil: Timestamp.fromMillis(deadlineMs),
@@ -1872,6 +2436,120 @@ document.addEventListener("submit", async (e) => {
         updatedAt: serverTimestamp()
       });
       state.modal = null; renderModal(); toast("Lecture quiz published!"); return;
+    }
+
+    if (form.id === "form-student-leave") {
+      const startDate = g("startDate"), endDate = g("endDate"), reason = g("reason");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+        toast("Choose valid start and end dates.", true); return;
+      }
+      if (endDate < startDate) { toast("End date cannot be before start date.", true); return; }
+      const isParent = state.profile.role === "PARENT" && !state.isMainAdmin;
+      const stu = isParent ? state.student : state.student;
+      const label = isParent && stu ? `${stu.fullName} (via Parent)` : (state.profile.displayName || "Student");
+      await addDoc(collection(db, "leaveRequests"), {
+        applicantUid: state.user.uid,
+        applicantName: label.slice(0, 100),
+        applicantRole: state.profile.role || "STUDENT",
+        category: "STUDENT_ADVANCE",
+        branch: stu?.branch || state.profile.branch || "GGC",
+        startDate,
+        endDate,
+        reason: reason.slice(0, 1000),
+        status: "PENDING",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      await addDoc(collection(db, "adminInbox"), {
+        type: "LEAVE_REQUEST",
+        severity: "INFO",
+        title: `Leave Request: ${label}`.slice(0, 120),
+        message: `${label} requested advance leave (${startDate} to ${endDate}): ${reason}`.slice(0, 1000),
+        resolved: false,
+        createdByUid: state.user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      form.reset();
+      toast("Leave request sent to Admin!"); return;
+    }
+
+    if (form.id === "form-parent-link-request") {
+      const childHint = g("childHint");
+      await updateDoc(doc(db, "users", state.user.uid), {
+        childHint: childHint.slice(0, 200), updatedAt: serverTimestamp()
+      });
+      await addDoc(collection(db, "adminInbox"), {
+        type: "PARENT_LINK_REQUEST",
+        severity: "INFO",
+        title: `Parent Link Request: ${state.profile.displayName || "Parent"}`.slice(0, 120),
+        message: `Parent ${state.profile.displayName || ""} (${state.profile.email || state.user.uid}) requested linking to: ${childHint}`.slice(0, 1000),
+        resolved: false,
+        createdByUid: state.user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      toast("Link request sent to Admin Inbox!"); return;
+    }
+
+    if (form.id === "form-upload-practice") {
+      const paperId = g("paperId");
+      const file = form.querySelector('input[name="practicePdf"]')?.files?.[0];
+      if (!paperId || !file) { toast("Select a PDF file.", true); return; }
+      const encoded = await encodeFileToChunks(file);
+      await writeChunks(`checkedPapers/${paperId}/practiceChunks`, encoded.chunks, state.user.uid);
+      await updateDoc(doc(db, "checkedPapers", paperId), {
+        practicePdfName: encoded.fileName,
+        practicePdfSizeBytes: encoded.sizeBytes,
+        practicePdfChunkCount: encoded.chunks.length,
+        practiceStatus: "VERIFYING",
+        updatedAt: serverTimestamp()
+      });
+      state.modal = null; renderModal();
+      toast("Practice PDF saved! Automatic AI checking runs on the Android app."); return;
+    }
+
+    if (form.id === "form-link-parent") {
+      const studentId = g("studentId");
+      const rawKey = g("parentKey").trim();
+      const stu = state.students.find((s) => s.id === studentId);
+      if (!stu || !rawKey) { toast("Enter parent email or UID.", true); return; }
+      let parentDoc = null;
+      if (rawKey.includes("@")) {
+        const snap = await getDocs(query(collection(db, "users"), where("email", "==", rawKey.toLowerCase()), where("role", "==", "PARENT")));
+        if (!snap.empty) parentDoc = { id: snap.docs[0].id, ...snap.docs[0].data() };
+        if (!parentDoc) {
+          const snap2 = await getDocs(query(collection(db, "users"), where("email", "==", rawKey), where("role", "==", "PARENT")));
+          if (!snap2.empty) parentDoc = { id: snap2.docs[0].id, ...snap2.docs[0].data() };
+        }
+      } else {
+        const dSnap = await getDoc(doc(db, "users", rawKey));
+        if (dSnap.exists() && dSnap.data().role === "PARENT") {
+          parentDoc = { id: dSnap.id, ...dSnap.data() };
+        }
+      }
+      if (!parentDoc) { toast("No registered Parent account found for that email or UID.", true); return; }
+      if (stu.parentOwnerUid && stu.parentOwnerUid !== parentDoc.id) {
+        try {
+          await updateDoc(doc(db, "users", stu.parentOwnerUid), {
+            linkedStudentIds: arrayRemove(stu.id),
+            linkedStudentOwnerUids: arrayRemove(stu.ownerUid),
+            updatedAt: serverTimestamp()
+          });
+        } catch (_) {}
+      }
+      await updateDoc(doc(db, "students", stu.id), {
+        parentOwnerUid: parentDoc.id,
+        parentEmail: parentDoc.email || "",
+        updatedAt: serverTimestamp()
+      });
+      await updateDoc(doc(db, "users", parentDoc.id), {
+        linkedStudentIds: arrayUnion(stu.id),
+        linkedStudentOwnerUids: arrayUnion(stu.ownerUid),
+        updatedAt: serverTimestamp()
+      });
+      toast(`Linked ${parentDoc.displayName || parentDoc.email} to ${stu.fullName}!`);
+      renderModal(); return;
     }
   } catch (err) {
     toast(err.message || "Could not save changes.", true);
@@ -1888,6 +2566,10 @@ document.addEventListener("input", (e) => {
     render();
     const refocus = document.getElementById("at-risk-search-input");
     if (refocus) { refocus.focus(); try { refocus.setSelectionRange(el.value.length, el.value.length); } catch (_) {} }
+    return;
+  }
+  if (el.dataset?.otText && state.activeOnlineTest) {
+    state.activeOnlineAnswers[el.dataset.otText] = el.value;
     return;
   }
   const field = el.dataset?.qfield;

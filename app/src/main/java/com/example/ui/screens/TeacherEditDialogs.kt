@@ -40,6 +40,7 @@ import com.example.data.StudentRecord
 import com.example.data.SubmissionType
 import com.example.data.TestResult
 import com.example.data.UpdateCategory
+import com.example.ui.components.ConditionalStreamChipsRow
 
 @Composable
 fun EditStudentDetailsDialog(
@@ -59,7 +60,9 @@ fun EditStudentDetailsDialog(
         parentName: String,
         parentPhone: String,
         address: String
-    ) -> Unit
+    ) -> Unit,
+    onLinkParent: ((String) -> Unit)? = null,
+    onUnlinkParent: (() -> Unit)? = null
 ) {
     var fullName by remember(student.id) { mutableStateOf(student.fullName) }
     var rollNumber by remember(student.id) { mutableStateOf(student.rollNumber) }
@@ -72,6 +75,7 @@ fun EditStudentDetailsDialog(
     var parentName by remember(student.id) { mutableStateOf(student.parentName) }
     var parentPhone by remember(student.id) { mutableStateOf(student.parentPhone) }
     var address by remember(student.id) { mutableStateOf(student.address) }
+    var parentLinkInput by remember(student.id) { mutableStateOf(student.parentEmail.ifBlank { student.parentOwnerUid }) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
     val availableStreams = remember(grade) { AcademicStream.availableForGrade(grade) }
@@ -158,22 +162,12 @@ fun EditStudentDetailsDialog(
                     }
                 }
 
-                if (availableStreams.size > 1) {
-                    Text("Stream", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        availableStreams.forEach { s ->
-                            FilterChip(
-                                selected = validStream == s,
-                                onClick = { stream = s; batchId = "" },
-                                label = { Text(s.label) },
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            )
-                        }
-                    }
-                }
+                ConditionalStreamChipsRow(
+                    grade = grade,
+                    selectedStream = validStream,
+                    onStreamChange = { stream = it; batchId = "" },
+                    label = "Stream (Class 11–12)"
+                )
 
                 if (matchingBatches.isNotEmpty()) {
                     Text("Batch", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
@@ -223,6 +217,51 @@ fun EditStudentDetailsDialog(
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
+                if (onLinkParent != null) {
+                    androidx.compose.material3.HorizontalDivider()
+                    Text(
+                        text = "Parent Portal Account Link",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                    )
+                    if (student.parentOwnerUid.isNotBlank()) {
+                        Text(
+                            text = "Currently linked: ${student.parentEmail.ifBlank { student.parentOwnerUid }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Text(
+                            text = "Not linked yet. Enter the parent's registered email or Parent UID after they sign up as Parent / Guardian.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedTextField(
+                        value = parentLinkInput,
+                        onValueChange = { parentLinkInput = it },
+                        label = { Text("Parent Email or UID") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("link_parent_input")
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = !busy && parentLinkInput.trim().isNotBlank(),
+                            onClick = { onLinkParent(parentLinkInput.trim()) },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("link_parent_btn")
+                        ) {
+                            Text(if (student.parentOwnerUid.isNotBlank()) "Update Link" else "Link Parent")
+                        }
+                        if (student.parentOwnerUid.isNotBlank() && onUnlinkParent != null) {
+                            TextButton(
+                                enabled = !busy,
+                                onClick = onUnlinkParent,
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("unlink_parent_btn")
+                            ) {
+                                Text("Unlink", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
                 if (errorText != null) {
                     Text(errorText!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }

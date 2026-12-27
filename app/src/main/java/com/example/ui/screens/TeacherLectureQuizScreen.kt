@@ -76,6 +76,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -97,8 +98,10 @@ import com.example.data.QuizStatus
 import com.example.data.QuizSubmitReason
 import com.example.data.UserProfile
 import com.example.ui.components.AcademyCard
+import com.example.ui.components.ConditionalStreamChipsRow
 import com.example.ui.components.KpiMetricCard
 import com.example.ui.components.StatusPill
+import com.example.ui.components.academyGlassTopAppBarColors
 import com.example.ui.theme.AcademyTheme
 import java.util.Calendar
 import kotlin.math.roundToInt
@@ -124,6 +127,8 @@ fun TeacherLectureQuizScreen(
         availableUntilMillis: Long,
         questions: List<QuizQuestion>,
         sendAlert: Boolean,
+        targetStreamOverride: String?,
+        targetStreams: List<String>,
         onSuccess: () -> Unit
     ) -> Unit,
     onUpdateQuiz: (
@@ -174,7 +179,7 @@ fun TeacherLectureQuizScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = {
@@ -192,10 +197,7 @@ fun TeacherLectureQuizScreen(
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                colors = academyGlassTopAppBarColors()
             )
         },
         floatingActionButton = {
@@ -452,10 +454,10 @@ fun TeacherLectureQuizScreen(
                 showEditor = false
                 editingQuiz = null
             },
-            onSave = { title, subject, instructions, board, grade, stream, branch, batchId, duration, deadlineMs, questions, sendAlert ->
+            onSave = { title, subject, instructions, board, grade, stream, branch, batchId, duration, deadlineMs, questions, sendAlert, targetStreamOverride, targetStreams ->
                 val ex = editingQuiz
                 if (ex == null) {
-                    onCreateQuiz(title, subject, instructions, board, grade, stream, branch, batchId, duration, deadlineMs, questions, sendAlert) {
+                    onCreateQuiz(title, subject, instructions, board, grade, stream, branch, batchId, duration, deadlineMs, questions, sendAlert, targetStreamOverride, targetStreams) {
                         showEditor = false
                         editingQuiz = null
                     }
@@ -540,7 +542,9 @@ private fun TeacherQuizEditorDialog(
         durationMinutes: Int,
         availableUntilMillis: Long,
         questions: List<QuizQuestion>,
-        sendAlert: Boolean
+        sendAlert: Boolean,
+        targetStreamOverride: String?,
+        targetStreams: List<String>
     ) -> Unit
 ) {
     val context = LocalContext.current
@@ -554,6 +558,20 @@ private fun TeacherQuizEditorDialog(
     var board by remember { mutableStateOf(existingQuiz?.boardEnum ?: AcademicBoard.CBSE) }
     var grade by remember { mutableIntStateOf(existingQuiz?.gradeInt ?: 10) }
     var stream by remember { mutableStateOf(existingQuiz?.streamEnum ?: AcademicStream.FOUNDATION) }
+    var allStreamsSelected by remember {
+        mutableStateOf(
+            existingQuiz != null && existingQuiz.gradeInt in 11..12 &&
+                (existingQuiz.stream.equals("ALL", ignoreCase = true) || existingQuiz.targetStreams.contains("ALL"))
+        )
+    }
+    var selectedStreams by remember {
+        mutableStateOf(
+            existingQuiz?.targetStreams
+                ?.mapNotNull { AcademicStream.fromRawOrNull(it) }
+                ?.toSet()
+                ?: emptySet()
+        )
+    }
     var branch by remember { mutableStateOf(existingQuiz?.branch ?: "ALL") }
     var batchId by remember { mutableStateOf(existingQuiz?.batchId.orEmpty()) }
     var durationText by remember { mutableStateOf((existingQuiz?.durationMinutesInt ?: 15).toString()) }
@@ -628,7 +646,7 @@ private fun TeacherQuizEditorDialog(
     ) {
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = Color.Transparent,
             topBar = {
                 TopAppBar(
                     title = { Text(if (existingQuiz == null) "Create Lecture Quiz" else "Edit Lecture Quiz", fontWeight = FontWeight.Bold) },
@@ -722,8 +740,15 @@ private fun TeacherQuizEditorDialog(
                                     selected = grade == g,
                                     onClick = {
                                         grade = g
-                                        if (g in 6..10) stream = AcademicStream.FOUNDATION
-                                        else if (stream == AcademicStream.FOUNDATION) stream = AcademicStream.SCIENCE
+                                        if (g in 6..10) {
+                                            stream = AcademicStream.FOUNDATION
+                                            allStreamsSelected = false
+                                            selectedStreams = emptySet()
+                                        } else if (stream == AcademicStream.FOUNDATION) {
+                                            stream = AcademicStream.SCIENCE
+                                            allStreamsSelected = true
+                                            selectedStreams = emptySet()
+                                        }
                                         batchId = ""
                                     },
                                     label = { Text("${g}th") },
@@ -731,19 +756,18 @@ private fun TeacherQuizEditorDialog(
                                 )
                             }
                         }
-                        if (grade in 11..12) {
-                            Text("Stream", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(AcademicStream.SCIENCE, AcademicStream.COMMERCE, AcademicStream.HUMANITIES).forEach { s ->
-                                    FilterChip(
-                                        selected = stream == s,
-                                        onClick = { stream = s; batchId = "" },
-                                        label = { Text(s.label) },
-                                        modifier = Modifier.heightIn(min = 48.dp)
-                                    )
-                                }
-                            }
-                        }
+                        ConditionalStreamChipsRow(
+                            grade = grade,
+                            selectedStream = stream,
+                            onStreamChange = { stream = it; batchId = "" },
+                            allowAllStreams = true,
+                            allStreamsSelected = allStreamsSelected,
+                            onAllStreamsToggle = { allStreamsSelected = it; batchId = "" },
+                            multiSelectStreams = true,
+                            selectedStreams = selectedStreams,
+                            onSelectedStreamsChange = { selectedStreams = it; batchId = "" },
+                            label = "Stream (Class 11–12)"
+                        )
                         Text("Branch", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FilterChip(
@@ -992,19 +1016,34 @@ private fun TeacherQuizEditorDialog(
                             cleanQuestions.any { q -> q.options.count { it.isNotBlank() } < 2 } -> errorText = "Provide at least 2 options for every question."
                             else -> {
                                 errorText = null
+                                val isSenior = grade in 11..12
+                                val effectiveAll = isSenior && (allStreamsSelected || selectedStreams.isEmpty())
+                                val streamOverride = when {
+                                    !isSenior -> AcademicStream.FOUNDATION.name
+                                    effectiveAll -> "ALL"
+                                    selectedStreams.size == 1 -> selectedStreams.first().name
+                                    else -> "ALL"
+                                }
+                                val streamTargets = when {
+                                    !isSenior -> listOf(AcademicStream.FOUNDATION.name)
+                                    effectiveAll -> listOf("ALL")
+                                    else -> selectedStreams.map { it.name }
+                                }
                                 onSave(
                                     title.trim(),
                                     subject.trim(),
                                     instructions.trim(),
                                     board,
                                     grade,
-                                    stream,
+                                    if (!isSenior) AcademicStream.FOUNDATION else (selectedStreams.firstOrNull() ?: stream),
                                     branch,
                                     batchId,
                                     duration,
                                     deadlineMillis,
                                     cleanQuestions,
-                                    sendAlert
+                                    sendAlert,
+                                    streamOverride,
+                                    streamTargets
                                 )
                             }
                         }
@@ -1043,7 +1082,7 @@ private fun TeacherQuizResultsDialog(
     ) {
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = Color.Transparent,
             topBar = {
                 TopAppBar(
                     title = {

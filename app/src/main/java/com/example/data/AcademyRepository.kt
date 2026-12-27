@@ -606,12 +606,12 @@ class AcademyRepository(private val db: FirebaseFirestore) {
         date: String,
         subject: String,
         marks: List<Pair<StudentRecord, AttendanceStatus>>
-    ): Result<Unit> {
+    ): Result<List<Pair<StudentRecord, AttendanceStatus>>> {
         val path = "attendance"
         return try {
             val uid = requireUserId()
             require(AcademyFormat.isValidIsoDate(date)) { "Invalid date format." }
-            if (marks.isEmpty()) return Result.success(Unit)
+            if (marks.isEmpty()) return Result.success(emptyList())
 
             // Read existing records for this batch/date to adjust aggregate counters accurately
             val existingByStudent = db.collection("attendance")
@@ -687,28 +687,34 @@ class AcademyRepository(private val db: FirebaseFirestore) {
                     val alertRef = db.collection("pushNotifications").document()
                     val statusWord = if (status == AttendanceStatus.ABSENT) "Absent" else "Late"
                     val msg = "${student.fullName} was marked $statusWord for ${subject.trim().ifBlank { "class" }} on $displayDate (${student.branchEnum.shortLabel})."
-                    alertBatch.set(
-                        alertRef,
-                        mapOf(
-                            "type" to PushAlertType.ATTENDANCE_ALERT.name,
-                            "title" to "Attendance Alert: $statusWord",
-                            "message" to msg.take(1000),
-                            "targetScope" to "STUDENT",
-                            "targetStudentOwnerUid" to student.ownerUid.take(128),
-                            "targetStudentId" to student.id.take(128),
-                            "targetBranch" to student.branchEnum.name,
-                            "targetBoard" to student.boardEnum.name,
-                            "targetGrade" to student.gradeInt,
-                            "senderUid" to uid,
-                            "senderName" to "MIT Sir's Faculty",
-                            "status" to "QUEUED",
-                            "createdAt" to FieldValue.serverTimestamp()
-                        )
+                    val alertPayload = mutableMapOf<String, Any>(
+                        "type" to PushAlertType.ATTENDANCE_ALERT.name,
+                        "title" to "Attendance Alert: $statusWord",
+                        "message" to msg.take(1000),
+                        "targetScope" to "STUDENT",
+                        "targetStudentOwnerUid" to student.ownerUid.take(128),
+                        "targetStudentId" to student.id.take(128),
+                        "targetBranch" to student.branchEnum.name,
+                        "targetBoard" to student.boardEnum.name,
+                        "targetGrade" to student.gradeInt,
+                        "dispatchChannel" to "IN_APP_AND_GATEWAY_READY",
+                        "gatewayStatus" to "GATEWAY_NOT_CONFIGURED",
+                        "senderUid" to uid,
+                        "senderName" to "MIT Sir's Faculty",
+                        "status" to "QUEUED",
+                        "createdAt" to FieldValue.serverTimestamp()
                     )
+                    if (student.parentOwnerUid.isNotBlank()) {
+                        alertPayload["targetParentUid"] = student.parentOwnerUid.take(128)
+                    }
+                    if (student.parentPhone.isNotBlank()) {
+                        alertPayload["parentPhone"] = student.parentPhone.trim().take(20)
+                    }
+                    alertBatch.set(alertRef, alertPayload)
                 }
                 runCatching { alertBatch.commit().await() }
             }
-            Result.success(Unit)
+            Result.success(alertMarks)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -815,7 +821,9 @@ class AcademyRepository(private val db: FirebaseFirestore) {
         attachment: PreparedUploadFile?,
         externalLinkUrl: String,
         authorName: String,
-        alsoNotifyStudents: Boolean = true
+        alsoNotifyStudents: Boolean = true,
+        targetStreamOverride: String? = null,
+        targetStreams: List<String> = emptyList()
     ): Result<Unit> {
         val path = "homework"
         return try {
@@ -825,6 +833,11 @@ class AcademyRepository(private val db: FirebaseFirestore) {
             require(subject.trim().isNotEmpty()) { "Subject is required." }
             require(AcademyFormat.isValidIsoDate(dueDate)) { "Use due date format YYYY-MM-DD." }
 
+            val safeStream = if (grade in 6..10) {
+                AcademicStream.FOUNDATION.name
+            } else {
+                targetStreamOverride?.takeIf { it.isNotBlank() } ?: stream.name
+            }
             val docRef = db.collection("homework").document()
             val payload = mutableMapOf<String, Any>(
                 "title" to title.trim().take(120),
@@ -833,7 +846,7 @@ class AcademyRepository(private val db: FirebaseFirestore) {
                 "batchId" to batchId.take(128),
                 "board" to board.name,
                 "grade" to grade.coerceIn(6, 12),
-                "stream" to stream.name,
+                "stream" to safeStream,
                 "dueDate" to dueDate,
                 "submissionType" to submissionType.name,
                 "attachmentSizeBytes" to (attachment?.sizeBytes ?: 0L),
@@ -843,6 +856,9 @@ class AcademyRepository(private val db: FirebaseFirestore) {
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
+            if (grade in 11..12 && targetStreams.isNotEmpty()) {
+                payload["targetStreams"] = targetStreams
+            }
             if (attachment != null) {
                 payload["attachmentName"] = attachment.fileName.take(150)
                 payload["attachmentMimeType"] = attachment.mimeType.take(100)
@@ -1182,7 +1198,8 @@ class AcademyRepository(private val db: FirebaseFirestore) {
         batchId: String,
         examDate: String,
         authorName: String,
-        important: Boolean
+        important: Boolean,
+        targetStreams: List<String> = emptyList()
     ): Result<Unit> {
         val path = "examUpdates"
         return try {
@@ -1190,6 +1207,7 @@ class AcademyRepository(private val db: FirebaseFirestore) {
             require(title.trim().length in 2..120) { "Update title is required." }
             require(message.trim().length in 2..1500) { "Update message is required." }
 
+            val safeTargetStream = if (targetGrade in 11..12) targetStream.ifBlank { "ALL" } else "ALL"
             val ref = db.collection("examUpdates").document()
             val map = mutableMapOf<String, Any>(
                 "title" to title.trim().take(120),
@@ -1197,12 +1215,15 @@ class AcademyRepository(private val db: FirebaseFirestore) {
                 "category" to category.name,
                 "targetBoard" to targetBoard,
                 "targetGrade" to if (targetGrade in 6..12) targetGrade else 0,
-                "targetStream" to targetStream,
+                "targetStream" to safeTargetStream,
                 "authorUid" to uid,
                 "authorName" to authorName.ifBlank { "MIT Sir's Faculty" }.take(100),
                 "important" to important,
                 "createdAt" to FieldValue.serverTimestamp()
             )
+            if (targetGrade in 11..12 && targetStreams.isNotEmpty()) {
+                map["targetStreams"] = targetStreams
+            }
             if (batchId.isNotBlank()) map["batchId"] = batchId.take(128)
             if (examDate.isNotBlank()) map["examDate"] = examDate.take(20)
             ref.set(map).await()
@@ -1227,22 +1248,25 @@ class AcademyRepository(private val db: FirebaseFirestore) {
                 else -> "ALL"
             }
             runCatching {
-                db.collection("pushNotifications").document().set(
-                    mapOf(
-                        "type" to PushAlertType.EXAM_ALERT.name,
-                        "title" to "${category.label}: ${title.trim()}".take(120),
-                        "message" to message.trim().take(1000),
-                        "targetScope" to targetScope,
-                        "targetBranch" to targetBranch,
-                        "targetBoard" to targetBoard,
-                        "targetGrade" to if (targetGrade in 6..12) targetGrade else 0,
-                        "targetTopic" to topic,
-                        "senderUid" to uid,
-                        "senderName" to authorName.ifBlank { "MIT Sir's Faculty" }.take(100),
-                        "status" to "QUEUED",
-                        "createdAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val pushPayload = mutableMapOf<String, Any>(
+                    "type" to PushAlertType.EXAM_ALERT.name,
+                    "title" to "${category.label}: ${title.trim()}".take(120),
+                    "message" to message.trim().take(1000),
+                    "targetScope" to targetScope,
+                    "targetBranch" to targetBranch,
+                    "targetBoard" to targetBoard,
+                    "targetGrade" to if (targetGrade in 6..12) targetGrade else 0,
+                    "targetStream" to safeTargetStream,
+                    "targetTopic" to topic,
+                    "senderUid" to uid,
+                    "senderName" to authorName.ifBlank { "MIT Sir's Faculty" }.take(100),
+                    "status" to "QUEUED",
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+                if (targetGrade in 11..12 && targetStreams.isNotEmpty()) {
+                    pushPayload["targetStreams"] = targetStreams
+                }
+                db.collection("pushNotifications").document().set(pushPayload).await()
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -2546,7 +2570,9 @@ class AcademyRepository(private val db: FirebaseFirestore) {
         availableUntilMillis: Long,
         questions: List<QuizQuestion>,
         authorName: String,
-        sendAlert: Boolean = false
+        sendAlert: Boolean = false,
+        targetStreamOverride: String? = null,
+        targetStreams: List<String> = emptyList()
     ): Result<String> {
         val path = "lectureQuizzes"
         return try {
@@ -2556,13 +2582,18 @@ class AcademyRepository(private val db: FirebaseFirestore) {
             require(questions.isNotEmpty()) { "Add at least one question." }
             val totalMarks = questions.sumOf { it.marks }.coerceIn(0.5, 1000.0)
             val safeDuration = durationMinutes.coerceIn(1, 180)
+            val safeStream = if (grade in 6..10) {
+                AcademicStream.FOUNDATION.name
+            } else {
+                targetStreamOverride?.takeIf { it.isNotBlank() } ?: stream.name
+            }
             val docRef = db.collection("lectureQuizzes").document()
             val payload = mutableMapOf<String, Any>(
                 "title" to title.trim().take(120),
                 "subject" to subject.trim().take(60),
                 "board" to board.name,
                 "grade" to grade.coerceIn(6, 12),
-                "stream" to stream.name,
+                "stream" to safeStream,
                 "branch" to (if (branch == "ALL" || branch.isBlank()) "ALL" else AcademyBranch.fromRaw(branch).name),
                 "durationMinutes" to safeDuration,
                 "availableUntil" to Timestamp(java.util.Date(availableUntilMillis)),
@@ -2575,6 +2606,9 @@ class AcademyRepository(private val db: FirebaseFirestore) {
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
+            if (grade in 11..12 && targetStreams.isNotEmpty()) {
+                payload["targetStreams"] = targetStreams
+            }
             if (instructions.isNotBlank()) payload["instructions"] = instructions.trim().take(1000)
             if (batchId.isNotBlank()) payload["batchId"] = batchId.trim().take(128)
             docRef.set(payload).await()
@@ -2879,5 +2913,208 @@ class AcademyRepository(private val db: FirebaseFirestore) {
             handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
+    }
+
+    // --- Parent / Guardian Read-Only Portal ---
+
+    suspend fun saveParentProfile(
+        fullName: String,
+        phone: String,
+        branch: AcademyBranch = AcademyBranch.GGC,
+        childHint: String = "",
+        isUpdate: Boolean = false
+    ): Result<Unit> {
+        var path = "users/unknown"
+        return try {
+            val uid = requireUserId()
+            path = "users/$uid"
+            val trimmedName = fullName.trim()
+            require(trimmedName.length in 2..100) { "Parent name must be 2 to 100 characters." }
+            val cleanPhone = phone.trim().take(20)
+            require(cleanPhone.length >= 10) { "Please enter a valid 10-digit phone number." }
+
+            val docRef = db.collection("users").document(uid)
+            val data = mutableMapOf<String, Any>(
+                "displayName" to trimmedName,
+                "email" to (auth.currentUser?.email ?: "").take(150),
+                "parentPhone" to cleanPhone,
+                "branch" to branch.name,
+                "childHint" to childHint.trim().take(200),
+                "profileComplete" to true,
+                "alertsEnabled" to true,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (isUpdate) {
+                docRef.update(data).await()
+            } else {
+                data["uid"] = uid
+                data["role"] = UserRole.PARENT.name
+                data["roleStatus"] = RoleStatus.APPROVED.name
+                data["linkedStudentIds"] = emptyList<String>()
+                data["linkedStudentOwnerUids"] = emptyList<String>()
+                data["createdAt"] = FieldValue.serverTimestamp()
+                docRef.set(data).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, if (isUpdate) OperationType.UPDATE else OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun submitParentLinkRequest(profile: UserProfile, childHint: String): Result<Unit> {
+        val path = "adminInbox"
+        return try {
+            val uid = requireUserId()
+            val cleanHint = childHint.trim().ifBlank { profile.childHint.trim() }
+            require(cleanHint.isNotBlank()) { "Please enter your child's name, roll number, or email." }
+            val msg = buildString {
+                append("Parent: ${profile.displayName}")
+                if (profile.email.isNotBlank()) append(" (${profile.email})")
+                if (profile.parentPhone.isNotBlank()) append(" • Phone: ${profile.parentPhone}")
+                append("\nParent UID: $uid")
+                append("\nChild hint: $cleanHint")
+            }
+            db.collection("adminInbox").add(
+                mapOf(
+                    "type" to AdminInboxType.PARENT_LINK_REQUEST.name,
+                    "severity" to AdminInboxSeverity.INFO.name,
+                    "title" to "Parent Link Request: ${profile.displayName}".take(120),
+                    "message" to msg.take(1000),
+                    "branch" to profile.branchEnum.name,
+                    "referenceId" to uid,
+                    "resolved" to false,
+                    "createdByUid" to uid,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun linkParentToStudent(student: StudentRecord, parentEmailOrUid: String): Result<String> {
+        val path = "students/${student.id}"
+        return try {
+            requireUserId()
+            val key = parentEmailOrUid.trim()
+            require(key.isNotBlank()) { "Enter the parent's registered email or Parent UID." }
+
+            // Look up parent user doc by email (case-sensitive stored lowercase first, fallback direct UID)
+            val parentDoc = if (key.contains("@")) {
+                val lower = key.lowercase(java.util.Locale.US)
+                val byEmail = db.collection("users")
+                    .whereEqualTo("role", UserRole.PARENT.name)
+                    .whereEqualTo("email", lower)
+                    .get().await().documents.firstOrNull()
+                    ?: db.collection("users")
+                        .whereEqualTo("role", UserRole.PARENT.name)
+                        .whereEqualTo("email", key)
+                        .get().await().documents.firstOrNull()
+                byEmail
+            } else {
+                val snap = db.collection("users").document(key).get().await()
+                if (snap.exists() && snap.getString("role") == UserRole.PARENT.name) snap else null
+            } ?: return Result.failure(IllegalArgumentException("No Parent account found for \"$key\". Ask the parent to sign up as Parent / Guardian first."))
+
+            val parentUid = parentDoc.id
+            val parentEmail = (parentDoc.getString("email") ?: "").trim()
+
+            // Remove old parent's link if changing
+            val prevParentUid = student.parentOwnerUid.trim()
+            val batch = db.batch()
+            if (prevParentUid.isNotBlank() && prevParentUid != parentUid) {
+                batch.update(
+                    db.collection("users").document(prevParentUid),
+                    mapOf(
+                        "linkedStudentIds" to FieldValue.arrayRemove(student.id),
+                        "linkedStudentOwnerUids" to FieldValue.arrayRemove(student.ownerUid),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.update(
+                db.collection("students").document(student.id),
+                mapOf(
+                    "parentOwnerUid" to parentUid,
+                    "parentEmail" to parentEmail.take(150),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            val parentUpdate = mutableMapOf<String, Any>(
+                "linkedStudentIds" to FieldValue.arrayUnion(student.id),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (student.ownerUid.isNotBlank()) {
+                parentUpdate["linkedStudentOwnerUids"] = FieldValue.arrayUnion(student.ownerUid)
+            }
+            batch.update(db.collection("users").document(parentUid), parentUpdate)
+            batch.commit().await()
+            Result.success(parentDoc.getString("displayName") ?: parentEmail.ifBlank { parentUid })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun unlinkParentFromStudent(student: StudentRecord): Result<Unit> {
+        val path = "students/${student.id}"
+        return try {
+            requireUserId()
+            val prevParentUid = student.parentOwnerUid.trim()
+            val batch = db.batch()
+            batch.update(
+                db.collection("students").document(student.id),
+                mapOf(
+                    "parentOwnerUid" to "",
+                    "parentEmail" to "",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            if (prevParentUid.isNotBlank()) {
+                batch.update(
+                    db.collection("users").document(prevParentUid),
+                    mapOf(
+                        "linkedStudentIds" to FieldValue.arrayRemove(student.id),
+                        "linkedStudentOwnerUids" to FieldValue.arrayRemove(student.ownerUid),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeLinkedChildren(parentUid: String): Flow<List<StudentRecord>> = flow {
+        requireUserId()
+        emitAll(
+            db.collection("students")
+                .whereEqualTo("parentOwnerUid", parentUid)
+                .observeList("students", parentUid)
+        )
+    }
+
+    fun observeParentTargetedAlerts(parentUid: String): Flow<List<PushNotificationAlert>> = flow {
+        requireUserId()
+        emitAll(
+            db.collection("pushNotifications")
+                .whereEqualTo("targetParentUid", parentUid)
+                .observeList("pushNotifications", parentUid)
+        )
     }
 }

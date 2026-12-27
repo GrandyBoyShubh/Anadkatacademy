@@ -71,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
@@ -88,6 +89,7 @@ import com.example.data.StudentRecord
 import com.example.data.UserProfile
 import com.example.ui.components.AcademyCard
 import com.example.ui.components.StatusPill
+import com.example.ui.components.academyGlassTopAppBarColors
 import com.example.ui.theme.AcademyTheme
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -214,7 +216,7 @@ fun StudentLectureQuizScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = {
@@ -232,10 +234,7 @@ fun StudentLectureQuizScreen(
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    titleContentColor = MaterialTheme.colorScheme.onSurface
-                )
+                colors = academyGlassTopAppBarColors()
             )
         }
     ) { padding ->
@@ -558,7 +557,7 @@ private fun StudentQuizRunnerScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = {
@@ -600,7 +599,7 @@ private fun StudentQuizRunnerScreen(
                         }
                     }
                 },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)
+                colors = academyGlassTopAppBarColors()
             )
         }
     ) { padding ->
@@ -861,7 +860,7 @@ private fun StudentQuizResultScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
                 title = { Text("Quiz Result", fontWeight = FontWeight.Bold) },

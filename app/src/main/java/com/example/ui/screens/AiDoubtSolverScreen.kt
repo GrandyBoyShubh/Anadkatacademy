@@ -93,6 +93,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
@@ -118,6 +119,7 @@ import com.example.ui.components.EmptyStateView
 import com.example.ui.components.ErrorNoticeCard
 import com.example.ui.components.LoadingCenter
 import com.example.ui.components.StatusPill
+import com.example.ui.components.academyGlassTopAppBarColors
 import com.example.ui.theme.AcademyTheme
 import com.example.ui.theme.ThemeModeIconButton
 import com.example.util.AiAttachment
@@ -245,6 +247,7 @@ fun AiDoubtSolverScreen(
 
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
+        containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
@@ -293,17 +296,14 @@ fun AiDoubtSolverScreen(
                 actions = {
                     ThemeModeIconButton()
                 },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+                colors = academyGlassTopAppBarColors()
             )
         }
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .background(MaterialTheme.colorScheme.background),
+                .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
             Column(

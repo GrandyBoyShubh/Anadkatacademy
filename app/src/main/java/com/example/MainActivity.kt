@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,10 +38,13 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.signOut
 import com.example.data.AcademyFormat
 import com.example.data.AcademyRepository
+import com.example.data.FeatureRepository
 import com.example.data.RoleStatus
 import com.example.data.UiState
 import com.example.data.UserRole
 import com.example.notifications.FcmTokenManager
+import androidx.compose.ui.graphics.Color
+import com.example.ui.components.AcademyGradientBackground
 import com.example.ui.components.ErrorNoticeCard
 import com.example.ui.components.LoadingCenter
 import com.example.ui.screens.AuthScreen
@@ -54,7 +58,9 @@ import com.example.util.RazorpayCheckoutBus
 import com.example.util.configureAppCheck
 import com.razorpay.PaymentData
 import com.razorpay.PaymentResultWithDataListener
+import com.example.viewmodel.AcademyFeaturesViewModel
 import com.example.viewmodel.AiDoubtSolverViewModel
+import com.example.viewmodel.PracticeLoopViewModel
 import com.example.viewmodel.ProfileViewModel
 import com.example.viewmodel.StudentViewModel
 import com.example.viewmodel.TeacherViewModel
@@ -90,11 +96,17 @@ class MainActivity : ComponentActivity(), PaymentResultWithDataListener {
                     prefs.edit().putBoolean("dark_mode", dark).apply()
                 }
             ) {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    AcademyAppRoot(
-                        initialTabKey = targetTab,
-                        onConsumeInitialTab = { pendingNavTab.value = null }
-                    )
+                AcademyGradientBackground(modifier = Modifier.fillMaxSize()) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onBackground
+                    ) {
+                        AcademyAppRoot(
+                            initialTabKey = targetTab,
+                            onConsumeInitialTab = { pendingNavTab.value = null }
+                        )
+                    }
                 }
             }
         }
@@ -172,6 +184,7 @@ private fun AuthenticatedAcademyShell(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val repository = remember(context) { AcademyRepository(context.applicationContext) }
+    val featureRepository = remember(context) { FeatureRepository(context.applicationContext) }
     val isPrimaryAdmin = email.equals(AcademyFormat.MAIN_ADMIN_EMAIL, ignoreCase = true) && emailVerified && isGoogleSignedIn
 
     val profileViewModel: ProfileViewModel = viewModel(
@@ -259,6 +272,34 @@ private fun AuthenticatedAcademyShell(
                             isUpdate = profile != null
                         )
                     },
+                    onSaveParent = { name, phone, branch, childHint ->
+                        profileViewModel.saveParent(
+                            fullName = name,
+                            phone = phone,
+                            branch = branch,
+                            childHint = childHint,
+                            isUpdate = profile != null
+                        )
+                    },
+                    onSignOut = performSignOut
+                )
+            } else if (profile.roleEnum == UserRole.PARENT && !isMainAdmin) {
+                val parentViewModel: com.example.viewmodel.ParentViewModel = viewModel(
+                    key = "parent_$uid",
+                    factory = viewModelFactory {
+                        initializer {
+                            com.example.viewmodel.ParentViewModel(
+                                parentUid = uid,
+                                repository = repository,
+                                featureRepository = featureRepository
+                            )
+                        }
+                    }
+                )
+                com.example.ui.screens.ParentPortal(
+                    profile = profile,
+                    viewModel = parentViewModel,
+                    onToggleAlerts = { enabled -> profileViewModel.toggleAlerts(enabled) },
                     onSignOut = performSignOut
                 )
             } else if (profile.roleEnum == UserRole.TEACHER || isMainAdmin) {
@@ -281,11 +322,32 @@ private fun AuthenticatedAcademyShell(
                             }
                         }
                     )
+                    val featuresViewModel: AcademyFeaturesViewModel = viewModel(
+                        key = "features_teacher_${uid}_$isMainAdmin",
+                        factory = viewModelFactory {
+                            initializer {
+                                AcademyFeaturesViewModel(
+                                    featureRepo = featureRepository,
+                                    uid = uid,
+                                    isTeacher = true,
+                                    isMainAdmin = isMainAdmin
+                                )
+                            }
+                        }
+                    )
+                    val practiceViewModel: PracticeLoopViewModel = viewModel(
+                        key = "practice_teacher_$uid",
+                        factory = viewModelFactory {
+                            initializer { PracticeLoopViewModel(featureRepository) }
+                        }
+                    )
                     TeacherPortal(
                         profile = profile,
                         isMainAdmin = isMainAdmin,
                         isPrimaryAdmin = isPrimaryAdmin,
                         viewModel = teacherViewModel,
+                        featuresViewModel = featuresViewModel,
+                        practiceViewModel = practiceViewModel,
                         initialTabKey = initialTabKey,
                         onConsumeInitialTab = onConsumeInitialTab,
                         onToggleAlerts = { enabled -> profileViewModel.toggleAlerts(enabled) },
@@ -305,11 +367,32 @@ private fun AuthenticatedAcademyShell(
                         initializer { AiDoubtSolverViewModel(uid, repository) }
                     }
                 )
+                val featuresViewModel: AcademyFeaturesViewModel = viewModel(
+                    key = "features_student_$uid",
+                    factory = viewModelFactory {
+                        initializer {
+                            AcademyFeaturesViewModel(
+                                featureRepo = featureRepository,
+                                uid = uid,
+                                isTeacher = false,
+                                isMainAdmin = false
+                            )
+                        }
+                    }
+                )
+                val practiceViewModel: PracticeLoopViewModel = viewModel(
+                    key = "practice_student_$uid",
+                    factory = viewModelFactory {
+                        initializer { PracticeLoopViewModel(featureRepository) }
+                    }
+                )
                 StudentPortal(
                     profile = profile,
                     profileViewModel = profileViewModel,
                     viewModel = studentViewModel,
                     aiDoubtViewModel = aiDoubtViewModel,
+                    featuresViewModel = featuresViewModel,
+                    practiceViewModel = practiceViewModel,
                     initialTabKey = initialTabKey,
                     onConsumeInitialTab = onConsumeInitialTab,
                     onSignOut = performSignOut

@@ -1,6 +1,6 @@
 import {
-  BRANCHES, BOARDS, STREAMS, SUBJECT_SUGGESTIONS, QUESTION_SECTIONS, QUESTION_SOURCES,
-  esc, branchLabel, boardLabel, streamLabel, batchDisplayLabel,
+  BRANCHES, BOARDS, STREAMS, SENIOR_STREAMS, SUBJECT_SUGGESTIONS, QUESTION_SECTIONS, QUESTION_SOURCES,
+  esc, branchLabel, boardLabel, streamLabel, displayStreamFor, seniorStreamOrNull, batchDisplayLabel,
   sectionMeta, sourceMeta, formatInr, formatDisplayDate, formatTimestamp,
   formatFileSize, formatCountdown, attendancePercent,
   matchesTeacherBranchAndSubject, todayIso, renderBarChartSvg, tsMillis
@@ -35,19 +35,31 @@ export function renderTeacherView(state) {
   const openQuizCount = (state.lectureQuizzes || []).filter(isQuizOpen).length;
   const atRiskCount = evaluateAtRiskStudents(state).filter((x) => x.isAtRisk).length;
 
+  const pendingTeachers = teacherRequests.filter((t) => t.uid !== profile.uid && t.roleStatus === "PENDING");
+  const pendingTestReqs = testRequests.filter((t) => t.status === "PENDING");
+
+  const hubHeader = (title, sub = "") => `
+    <div class="hub-section-header">
+      <div class="hub-section-title">${esc(title)}</div>
+      ${sub ? `<div class="hub-section-sub">${esc(sub)}</div>` : ""}
+    </div>`;
+  const hubRow = ({ icon, title, sub, badge = 0, highlight = false, attrs = "" }) => `
+    <button type="button" class="hub-row ${highlight ? "highlight" : ""}" ${attrs}>
+      <span class="hub-row-icon">${icon}</span>
+      <span class="hub-row-body">
+        <span class="hub-row-title">${esc(title)}</span>
+        <span class="hub-row-sub">${esc(sub)}</span>
+      </span>
+      ${badge > 0 ? `<span class="hub-row-badge">${badge}</span>` : ""}
+      <span class="hub-row-chevron">›</span>
+    </button>`;
+
   if (tab === "HOME") {
-    const eyebrow = isPrimaryAdmin ? "Owner Admin • Computer Control Panel" : isMainAdmin ? "Co-Admin • Control Panel" : "Faculty Portal • Teaching Hub";
+    const eyebrow = isPrimaryAdmin ? "Owner Admin • Command Center" : isMainAdmin ? "Co-Admin • Command Center" : "Faculty Portal • Teaching Hub";
     const totalFee = students.reduce((a, s) => a + (Number(s.totalAnnualFee) || 0), 0);
     const collected = students.reduce((a, s) => a + (Number(s.paidFee) || 0), 0);
-    const feePct = totalFee > 0 ? Math.min(100, Math.round((collected / totalFee) * 100)) : 0;
+    const pendingFees = Math.max(0, totalFee - collected);
     const avgAtt = students.length ? Math.round(students.reduce((a, s) => a + attendancePercent(s), 0) / students.length) : 0;
-    const branchStats = Object.keys(BRANCHES).map((code) => {
-      const list = students.filter((s) => s.branch === code);
-      const avg = list.length ? list.reduce((a, s) => a + attendancePercent(s), 0) / list.length : 0;
-      return { label: branchLabel(code), value: avg, color: code === "GGC" ? "#0C3540" : code === "GOTA" ? "#98B22D" : "#527437" };
-    });
-    const pendingTeachers = teacherRequests.filter((t) => t.uid !== profile.uid && t.roleStatus === "PENDING");
-    const openAdminDrawer = pendingTeachers.length > 0 || pendingOnlinePayments.length > 0;
 
     return `
       <div class="hero-card">
@@ -55,7 +67,6 @@ export function renderTeacherView(state) {
           <span class="hero-eyebrow"><span class="hero-dot"></span>${esc(eyebrow)}</span>
           <div class="hero-actions mobile-only" style="display:flex">
             <button class="icon-btn" data-act="open-notif-modal" title="Notifications">🔔</button>
-            <button class="icon-btn" data-act="open-about" title="About academy">ℹ</button>
             <button class="icon-btn" data-act="toggle-theme" title="Toggle theme">${state.dark ? "☀️" : "🌙"}</button>
             <button class="icon-btn" data-act="sign-out" title="Sign out">↪</button>
           </div>
@@ -63,12 +74,7 @@ export function renderTeacherView(state) {
         <div class="row-between wrap">
           <div>
             <div class="hero-title">Welcome, ${esc((profile.displayName || "Faculty").split(" ")[0])}</div>
-            <div class="hero-subtitle">${batches.length} batches • ${students.length} students • Grades 6–12</div>
-          </div>
-          <div class="row wrap">
-            <button class="btn btn-volt btn-sm" data-act="open-edit-batches">Batches</button>
-            <button class="btn btn-outline btn-sm" data-act="open-export">Export</button>
-            <button class="btn btn-outline btn-sm" data-act="open-edit-profile">Profile</button>
+            <div class="hero-subtitle">${students.length} students • ${batches.length} batches • Grades 6–12</div>
           </div>
         </div>
       </div>
@@ -82,187 +88,227 @@ export function renderTeacherView(state) {
           <button class="btn btn-sm" data-act="req-notif">Enable</button>
         </div>` : ""}
 
-      <div class="card col-lg">
-        <div class="row-between">
-          <span class="mono-label muted">TODAY'S DESK</span>
-          <span class="mono-label" style="color:var(--accent)">${isMainAdmin ? "Admin Live" : "Faculty Live"}</span>
+      ${isMainAdmin ? `
+        <div class="kpi-grid-4">
+          <div class="card clickable" data-nav="FEES">
+            <div class="kpi-label"><span class="kpi-dot" style="background:var(--info)"></span>Students</div>
+            <div class="kpi-value">${students.length}</div>
+            <div class="subtle">${batches.length} active batches</div>
+          </div>
+          <div class="card clickable" data-nav="ATTENDANCE">
+            <div class="kpi-label"><span class="kpi-dot" style="background:var(--success)"></span>Attendance</div>
+            <div class="kpi-value">${students.length ? `${avgAtt}%` : "—"}</div>
+            <div class="subtle">Academy avg</div>
+          </div>
+          <div class="card clickable" data-nav="FEES">
+            <div class="kpi-label"><span class="kpi-dot" style="background:var(--warning)"></span>Pending Fees</div>
+            <div class="kpi-value">${esc(formatInr(pendingFees))}</div>
+            <div class="subtle">${pendingOnlinePayments.length > 0 ? `${pendingOnlinePayments.length} Razorpay pending` : "All batches"}</div>
+          </div>
+          <div class="card clickable" data-act="open-at-risk">
+            <div class="kpi-label"><span class="kpi-dot" style="background:${atRiskCount > 0 ? "var(--danger)" : "var(--success)"}"></span>At-Risk</div>
+            <div class="kpi-value">${atRiskCount}</div>
+            <div class="subtle">${atRiskCount === 0 ? "All on track" : "Needs follow-up"}</div>
+          </div>
         </div>
+
+        <div class="hub-quick-row">
+          <button type="button" class="hub-quick-btn primary" data-nav="ATTENDANCE"><span>📅</span><span>Attendance</span></button>
+          <button type="button" class="hub-quick-btn" data-nav="TASKS" data-sub="UPDATES"><span>📣</span><span>Post Update</span></button>
+          <button type="button" class="hub-quick-btn" data-nav="FEES"><span>💳</span><span>Collect Fee</span></button>
+        </div>
+
+        ${hubHeader("Needs Attention", "Prioritized alerts and approvals")}
+        <div class="hub-list">
+          ${hubRow({ icon: "📥", title: "Admin Inbox", sub: `${pendingTeachers.length + pendingOnlinePayments.length + atRiskCount} active alert(s)`, badge: pendingTeachers.length + pendingOnlinePayments.length + atRiskCount, highlight: (pendingTeachers.length + pendingOnlinePayments.length + atRiskCount) > 0, attrs: `data-nav="INBOX"` })}
+          ${atRiskCount > 0 ? hubRow({ icon: "⚠️", title: "At-Risk Students", sub: `${atRiskCount} flagged for attendance, score or fees`, badge: atRiskCount, highlight: true, attrs: `data-act="open-at-risk"` }) : ""}
+          ${pendingDoubts > 0 ? hubRow({ icon: "💬", title: "Student Doubts", sub: `${pendingDoubts} doubt(s) awaiting reply`, badge: pendingDoubts, attrs: `data-nav="DOUBTS"` }) : ""}
+        </div>
+      ` : `
         <div class="grid-3">
-          <button class="desk-tile ${pendingDoubts > 0 ? "tone-warning" : "tone-success"}" data-nav="DOUBTS">
-            <span>💬</span><span class="count">${pendingDoubts}</span><span class="lbl">Doubts</span>
-          </button>
-          <button class="desk-tile ${pendingReviews > 0 ? "tone-info" : "tone-success"}" data-nav="TASKS" data-sub="HW">
-            <span>📋</span><span class="count">${pendingReviews}</span><span class="lbl">HW Review</span>
-          </button>
-          <button class="desk-tile ${pendingReqs > 0 ? "tone-danger" : "tone-success"}" data-nav="TASKS" data-sub="UPDATES">
-            <span>✅</span><span class="count">${pendingReqs}</span><span class="lbl">${isMainAdmin ? "Approvals" : "Requests"}</span>
-          </button>
-        </div>
-      </div>
-
-      <h3 class="section-heading">Overview</h3>
-      <div class="kpi-grid-4">
-        <div class="card clickable" data-nav="${isMainAdmin ? "FEES" : "ATTENDANCE"}">
-          <div class="kpi-label"><span class="kpi-dot" style="background:var(--info)"></span>Students</div>
-          <div class="kpi-value">${students.length}</div>
-          <div class="subtle">${avgAtt}% avg attendance</div>
-        </div>
-        <div class="card clickable" data-nav="DOUBTS">
-          <div class="kpi-label"><span class="kpi-dot" style="background:${pendingDoubts > 0 ? "var(--warning)" : "var(--success)"}"></span>Pending Doubts</div>
-          <div class="kpi-value">${pendingDoubts}</div>
-          <div class="subtle">${driveConfigured ? "5 TB Drive linked" : "Drive ready to link"}</div>
-        </div>
-        ${isMainAdmin ? `
-          <div class="card clickable" data-nav="FEES">
-            <div class="kpi-label"><span class="kpi-dot" style="background:var(--success)"></span>Fee Collected</div>
-            <div class="kpi-value">${esc(formatInr(collected))}</div>
-            <div class="subtle">${feePct}% of ${esc(formatInr(totalFee))}</div>
+          <div class="card clickable" data-nav="ATTENDANCE">
+            <div class="kpi-label"><span class="kpi-dot" style="background:var(--info)"></span>Students</div>
+            <div class="kpi-value">${students.length}</div>
+            <div class="subtle">Assigned</div>
           </div>
-          <div class="card clickable" data-nav="FEES">
-            <div class="kpi-label"><span class="kpi-dot" style="background:${pendingOnlinePayments.length > 0 ? "var(--danger)" : "var(--success)"}"></span>Online Payments</div>
-            <div class="kpi-value">${pendingOnlinePayments.length}</div>
-            <div class="subtle">${rzpConfigured ? `Razorpay (${String(razorpayPublic.mode || "test").toUpperCase()})` : "Tap to connect"}</div>
+          <div class="card clickable" data-nav="DOUBTS">
+            <div class="kpi-label"><span class="kpi-dot" style="background:${pendingDoubts > 0 ? "var(--warning)" : "var(--success)"}"></span>Doubts</div>
+            <div class="kpi-value">${pendingDoubts}</div>
+            <div class="subtle">Pending</div>
           </div>
-        ` : `
           <div class="card clickable" data-nav="TASKS" data-sub="HW">
-            <div class="kpi-label"><span class="kpi-dot" style="background:var(--info)"></span>HW Review</div>
+            <div class="kpi-label"><span class="kpi-dot" style="background:${pendingReviews > 0 ? "var(--danger)" : "var(--success)"}"></span>Reviews</div>
             <div class="kpi-value">${pendingReviews}</div>
-            <div class="subtle">${homework.length} assigned</div>
+            <div class="subtle">HW PDFs</div>
           </div>
-          <div class="card clickable" data-nav="PAPER_STUDIO">
-            <div class="kpi-label"><span class="kpi-dot" style="background:var(--success)"></span>Question Bank</div>
-            <div class="kpi-value">${questionBank.length}</div>
-            <div class="subtle">NCERT Studio ready</div>
-          </div>
-        `}
-      </div>
+        </div>
 
-      ${isMainAdmin ? `
+        <div class="hub-quick-row">
+          <button type="button" class="hub-quick-btn primary" data-nav="ATTENDANCE"><span>📅</span><span>Attendance</span></button>
+          <button type="button" class="hub-quick-btn" data-nav="TASKS" data-sub="HW"><span>📝</span><span>Homework</span></button>
+          <button type="button" class="hub-quick-btn" data-act="open-lecture-quizzes"><span>⏱️</span><span>Quiz</span></button>
+        </div>
+
+        ${hubHeader("Needs Attention", "Pending doubts, reviews & requests")}
+        <div class="hub-list">
+          ${hubRow({ icon: "💬", title: "Ask a Doubt Inbox", sub: pendingDoubts > 0 ? `${pendingDoubts} pending student doubt(s)` : "All doubts answered", badge: pendingDoubts, highlight: pendingDoubts > 0, attrs: `data-nav="DOUBTS"` })}
+          ${pendingReviews > 0 ? hubRow({ icon: "📋", title: "Homework Submissions", sub: `${pendingReviews} PDF(s) ready to review`, badge: pendingReviews, highlight: true, attrs: `data-nav="TASKS" data-sub="HW"` }) : ""}
+          ${pendingTestReqs.length > 0 ? hubRow({ icon: "🗓️", title: "Test Requests", sub: `${pendingTestReqs.length} request(s) awaiting status`, badge: pendingTestReqs.length, attrs: `data-nav="TASKS" data-sub="UPDATES"` }) : ""}
+        </div>
+      `}
+    `;
+  }
+
+  if (tab === "ACADEMICS") {
+    return `
+      <div class="hero-card">
+        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>Academic Command</span></div>
+        <div class="hero-title">Academics</div>
+        <div class="hero-subtitle">Operations, exams, AI studios & student doubts</div>
+      </div>
+      ${hubHeader("Operations", "Daily classroom & batch workflows")}
+      <div class="hub-list">
+        ${hubRow({ icon: "📅", title: "Attendance", sub: "Standard-wise roster with Present-Only mode", attrs: `data-nav="ATTENDANCE"` })}
+        ${hubRow({ icon: "🗓️", title: "Batches & Timetables", sub: `${batches.length} configured class schedule(s)`, attrs: `data-act="open-edit-batches"` })}
+        ${hubRow({ icon: "👥", title: "Student Directory & Batches", sub: `${students.length} students across Classes 6–12 & Streams`, attrs: `data-nav="FEES"` })}
+        ${hubRow({ icon: "📝", title: "Homework & PDFs", sub: `${homework.length} assigned • ${pendingReviews} awaiting review`, badge: pendingReviews, attrs: `data-nav="TASKS" data-sub="HW"` })}
+      </div>
+      ${hubHeader("Exams & Learning", "Testing, AI evaluation & doubt resolution")}
+      <div class="hub-list">
+        ${hubRow({ icon: "📨", title: "Test Requests", sub: "Review & approve faculty test requests", badge: pendingTestReqs.length, attrs: `data-nav="TASKS" data-sub="UPDATES"` })}
+        ${hubRow({ icon: "📣", title: "Exam Updates & Notices", sub: "Broadcast targeted circulars & dates", attrs: `data-nav="TASKS" data-sub="UPDATES"` })}
+        ${hubRow({ icon: "📄", title: "NCERT Paper Studio", sub: "Question bank, Sets A–E & OMR generator", attrs: `data-nav="PAPER_STUDIO"` })}
+        ${hubRow({ icon: "⏱️", title: "Lecture Quizzes", sub: openQuizCount > 0 ? `${openQuizCount} live quiz(zes)` : "Timed end-of-lecture exit checks", badge: openQuizCount, attrs: `data-act="open-lecture-quizzes"` })}
+        ${hubRow({ icon: "✨", title: "AI Test Checker", sub: "Scan & grade handwritten test papers", attrs: `data-nav="AI_CHECKER"` })}
+        ${hubRow({ icon: "💬", title: "Student Doubts Inbox", sub: pendingDoubts > 0 ? `${pendingDoubts} pending student doubt(s)` : "All doubts answered", badge: pendingDoubts, highlight: pendingDoubts > 0, attrs: `data-nav="DOUBTS"` })}
+      </div>
+    `;
+  }
+
+  if (tab === "CLASSES") {
+    return `
+      <div class="hero-card">
+        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>Faculty Workspace</span></div>
+        <div class="hero-title">Classes</div>
+        <div class="hero-subtitle">Daily teaching workflows & student tracking</div>
+      </div>
+      ${hubHeader("Daily", "Attendance, schedule & assignments")}
+      <div class="hub-list">
+        ${hubRow({ icon: "📅", title: "Attendance", sub: "Standard-wise Present-Only roster", attrs: `data-nav="ATTENDANCE"` })}
+        ${hubRow({ icon: "🗓️", title: "Batches & Timetables", sub: `${batches.length} scheduled batch(es)`, attrs: `data-act="open-edit-batches"` })}
+        ${hubRow({ icon: "📝", title: "Homework & PDFs", sub: pendingReviews > 0 ? `${pendingReviews} submission(s) waiting` : `${homework.length} assigned`, badge: pendingReviews, attrs: `data-nav="TASKS" data-sub="HW"` })}
+      </div>
+      ${hubHeader("Tracking", "Performance & test coordination")}
+      <div class="hub-list">
+        ${hubRow({ icon: "⚠️", title: "At-Risk Monitor", sub: atRiskCount > 0 ? `${atRiskCount} student(s) flagged` : "All students on track", badge: atRiskCount, highlight: atRiskCount > 0, attrs: `data-act="open-at-risk"` })}
+        ${hubRow({ icon: "📊", title: "Test Results & Requests", sub: "Publish marks & request scheduled tests", badge: pendingTestReqs.length, attrs: `data-nav="TASKS" data-sub="RESULTS"` })}
+      </div>
+    `;
+  }
+
+  if (tab === "TESTS_AI") {
+    return `
+      <div class="hero-card">
+        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>AI Teaching Suite</span></div>
+        <div class="hero-title">Tests & AI</div>
+        <div class="hero-subtitle">Paper studio, AI checker, quizzes & doubts</div>
+      </div>
+      ${hubHeader("Assessments", "Create, conduct & evaluate tests")}
+      <div class="hub-list">
+        ${hubRow({ icon: "✨", title: "AI Test Checker", sub: "Scan & evaluate handwritten answer sheets", attrs: `data-nav="AI_CHECKER"` })}
+        ${hubRow({ icon: "📄", title: "NCERT Paper Studio", sub: "Build Sets A–E & OMR sheets", attrs: `data-nav="PAPER_STUDIO"` })}
+        ${hubRow({ icon: "⏱️", title: "Lecture Quizzes", sub: openQuizCount > 0 ? `${openQuizCount} live quiz(zes)` : "Timed end-of-lecture quizzes", badge: openQuizCount, attrs: `data-act="open-lecture-quizzes"` })}
+      </div>
+      ${hubHeader("Doubts", "Direct student Q&A")}
+      <div class="hub-list">
+        ${hubRow({ icon: "💬", title: "Ask a Doubt Inbox", sub: pendingDoubts > 0 ? `${pendingDoubts} doubt(s) waiting for reply` : "All student doubts answered", badge: pendingDoubts, highlight: pendingDoubts > 0, attrs: `data-nav="DOUBTS"` })}
+      </div>
+    `;
+  }
+
+  if (tab === "INBOX") {
+    return `
+      <div class="hero-card">
+        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>Central Alerts</span></div>
+        <div class="hero-title">Admin Inbox</div>
+        <div class="hero-subtitle">Pending approvals, online payments, doubts & at-risk flags</div>
+      </div>
+      <div class="hub-list">
+        ${hubRow({ icon: "⚠️", title: "At-Risk Monitor", sub: atRiskCount > 0 ? `${atRiskCount} student(s) currently flagged` : "All students on track", badge: atRiskCount, highlight: atRiskCount > 0, attrs: `data-act="open-at-risk"` })}
+        ${hubRow({ icon: "💳", title: "Pending Online Payments", sub: pendingOnlinePayments.length > 0 ? `${pendingOnlinePayments.length} Razorpay payment(s) to verify` : "No pending verifications", badge: pendingOnlinePayments.length, highlight: pendingOnlinePayments.length > 0, attrs: `data-nav="FEES"` })}
+        ${hubRow({ icon: "📨", title: "Test Requests", sub: pendingTestReqs.length > 0 ? `${pendingTestReqs.length} awaiting admin decision` : "No pending test requests", badge: pendingTestReqs.length, attrs: `data-nav="TASKS" data-sub="UPDATES"` })}
+        ${hubRow({ icon: "💬", title: "Unanswered Doubts", sub: pendingDoubts > 0 ? `${pendingDoubts} student doubt(s) open` : "All doubts answered", badge: pendingDoubts, attrs: `data-nav="DOUBTS"` })}
+      </div>
+      ${pendingTeachers.length > 0 ? `
+        ${hubHeader("Pending Teacher Approvals", `${pendingTeachers.length} signup(s) awaiting review`)}
         <div class="card col">
-          <div class="row-between">
-            <strong style="font-size:13.5px">Annual Fee Collection</strong>
-            <span class="pill pill-accent">${feePct}%</span>
-          </div>
-          <div class="progress-track"><div class="progress-fill" style="width:${feePct}%"></div></div>
+          ${pendingTeachers.map((t) => `
+            <div class="row-between wrap list-row">
+              <div><strong>${esc(t.displayName)}</strong><div class="subtle">${esc(t.email)} • ${esc(branchLabel(t.branch))}</div></div>
+              <div class="row">
+                <button class="btn btn-sm" data-act="approve-teacher" data-uid="${esc(t.uid)}">Approve</button>
+                <button class="btn btn-outline btn-sm" data-act="reject-teacher" data-uid="${esc(t.uid)}">Reject</button>
+              </div>
+            </div>`).join("")}
         </div>` : ""}
+    `;
+  }
 
-      <h3 class="section-heading">Tools & Studios</h3>
-      <div class="desktop-split">
-        <div class="grid-2">
-          <button class="tool-tile primary" data-nav="PAPER_STUDIO">
-            <span class="tool-tile-icon">📄</span>
-            <div>
-              <div class="tool-tile-title">Paper Studio</div>
-              <div class="tool-tile-sub">NCERT sets A–E & OMR</div>
-            </div>
-          </button>
-          <button class="tool-tile" data-nav="AI_CHECKER">
-            <span class="tool-tile-icon">✨</span>
-            <div>
-              <div class="tool-tile-title">AI Checker</div>
-              <div class="tool-tile-sub">Grade handwritten tests</div>
-            </div>
-          </button>
-          <button class="tool-tile" data-act="open-edit-batches">
-            <span class="tool-tile-icon">🗓️</span>
-            <div>
-              <div class="tool-tile-title">Batches</div>
-              <div class="tool-tile-sub">${batches.length} schedules</div>
-            </div>
-          </button>
-          <button class="tool-tile" data-act="open-export">
-            <span class="tool-tile-icon">⬇️</span>
-            <div>
-              <div class="tool-tile-title">Export Reports</div>
-              <div class="tool-tile-sub">PDF & CSV summaries</div>
-            </div>
-          </button>
-        </div>
-        <div class="grid-2" style="margin-top:10px">
-          <button class="card row-between wrap" style="width:100%;text-align:left;cursor:pointer" data-act="open-lecture-quizzes">
-            <div class="row" style="gap:10px">
-              <span class="tool-tile-icon">⏱️</span>
-              <div>
-                <div style="font-weight:700">Lecture Quizzes</div>
-                <div class="subtle">${openQuizCount > 0 ? `${openQuizCount} live` : "Timed exit checks"}</div>
-              </div>
-            </div>
-            <span class="badge ${openQuizCount > 0 ? "badge-success" : "badge-info"}">${openQuizCount > 0 ? `${openQuizCount} LIVE` : "OPEN"}</span>
-          </button>
-          <button class="card row-between wrap" style="width:100%;text-align:left;cursor:pointer;border-color:${atRiskCount > 0 ? "var(--danger)" : "var(--border)"}" data-act="open-at-risk">
-            <div class="row" style="gap:10px">
-              <span class="tool-tile-icon">⚠️</span>
-              <div>
-                <div style="font-weight:700">At-Risk Monitor</div>
-                <div class="subtle">${atRiskCount > 0 ? `${atRiskCount} flagged` : "All on track"}</div>
-              </div>
-            </div>
-            <span class="badge ${atRiskCount > 0 ? "badge-danger" : "badge-success"}">${atRiskCount > 0 ? `${atRiskCount} RISK` : "OK"}</span>
-          </button>
-        </div>
-
-        ${isMainAdmin ? `
-          <div class="card col">
-            <span class="mono-label muted">ATTENDANCE BY BRANCH</span>
-            ${renderBarChartSvg(branchStats)}
-          </div>` : ""}
+  if (tab === "MORE") {
+    return `
+      <div class="hero-card">
+        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>${isPrimaryAdmin ? "Owner Admin" : isMainAdmin ? "Co-Admin" : "Faculty"}</span></div>
+        <div class="hero-title">${esc(profile.displayName || "Account & Settings")}</div>
+        <div class="hero-subtitle">${esc(branchLabel(profile.branch, false))}</div>
       </div>
 
       ${isMainAdmin ? `
-        <details class="card" ${openAdminDrawer ? "open" : ""}>
-          <summary class="disclosure-summary">
-            <div>
-              <strong style="font-family:var(--font-display);font-size:15px">Access, Approvals & Integrations</strong>
-              <div class="subtle">${pendingTeachers.length} teacher req • ${adminAccounts.length} co-admins • Razorpay & Drive bridges</div>
-            </div>
-            <span class="pill ${openAdminDrawer ? "pill-accent" : "pill-info"}">${openAdminDrawer ? "Action needed" : "Manage"}</span>
-          </summary>
-          <div class="col-lg" style="margin-top:14px">
-            <div class="row-between wrap">
-              <div>
-                <strong>Razorpay Tuition Fees</strong>
-                <div class="subtle">${rzpConfigured ? `Connected (${String(razorpayPublic.mode || "test").toUpperCase()} mode)` : "Not configured yet"}</div>
-              </div>
-              <button class="btn btn-sm ${rzpConfigured ? "btn-outline" : ""}" data-act="open-razorpay-setup">${rzpConfigured ? "Manage" : "Connect"}</button>
-            </div>
-            <div class="divider"></div>
-            <div class="row-between wrap">
-              <div>
-                <strong>Shared 5 TB Google Drive</strong>
-                <div class="subtle">${driveConfigured ? "Connected for video solutions" : "Not configured yet"}</div>
-              </div>
-              <button class="btn btn-sm ${driveConfigured ? "btn-outline" : ""}" data-act="open-drive-setup">${driveConfigured ? "Manage" : "Connect"}</button>
-            </div>
+        ${hubHeader("People & Approvals", "Staff access & student risk monitor")}
+        <div class="hub-list">
+          ${hubRow({ icon: "⚠️", title: "At-Risk Monitor", sub: atRiskCount > 0 ? `${atRiskCount} student(s) flagged` : "All on track", badge: atRiskCount, highlight: atRiskCount > 0, attrs: `data-act="open-at-risk"` })}
+          ${hubRow({ icon: "📥", title: "Approvals & Inbox", sub: `${pendingTeachers.length} teacher request(s) pending`, badge: pendingTeachers.length, attrs: `data-nav="INBOX"` })}
+        </div>
 
-            ${pendingTeachers.length > 0 ? `
-              <div class="divider"></div>
-              <span class="mono-label" style="color:var(--accent)">PENDING TEACHER APPROVALS (${pendingTeachers.length})</span>
-              ${pendingTeachers.map((t) => `
+        ${isPrimaryAdmin ? `
+          <div class="card col">
+            <div class="row-between">
+              <span class="mono-label muted">CO-ADMIN ACCOUNTS (${adminAccounts.length})</span>
+              <button class="btn btn-sm" data-act="open-create-admin">+ New Admin</button>
+            </div>
+            ${adminAccounts.length === 0 ? `<div class="subtle">Add trusted staff Google emails to share Admin access.</div>` :
+              adminAccounts.map((acc) => `
                 <div class="row-between wrap list-row">
-                  <div><strong>${esc(t.displayName)}</strong><div class="subtle">${esc(t.email)} • ${esc(branchLabel(t.branch))}</div></div>
+                  <div><strong>${esc(acc.displayName)}</strong><div class="subtle">${esc(acc.email)} • ${esc(acc.branch || "ALL")}</div></div>
                   <div class="row">
-                    <button class="btn btn-sm" data-act="approve-teacher" data-uid="${esc(t.uid)}">Approve</button>
-                    <button class="btn btn-outline btn-sm" data-act="reject-teacher" data-uid="${esc(t.uid)}">Reject</button>
+                    <button class="chip ${acc.active ? "active" : ""}" data-act="toggle-admin" data-id="${esc(acc.id)}" data-active="${acc.active ? "1" : "0"}">${acc.active ? "Active" : "Paused"}</button>
+                    <button class="btn btn-outline btn-xs" data-act="delete-admin" data-id="${esc(acc.id)}">Remove</button>
                   </div>
-                </div>`).join("")}` : ""}
+                </div>`).join("")}
+          </div>` : ""}
 
-            ${isPrimaryAdmin ? `
-              <div class="divider"></div>
-              <div class="row-between">
-                <span class="mono-label muted">CO-ADMIN ACCOUNTS (${adminAccounts.length})</span>
-                <button class="btn btn-sm" data-act="open-create-admin">+ New Admin</button>
-              </div>
-              ${adminAccounts.length === 0 ? `<div class="subtle">Add trusted staff Google emails to share Admin access.</div>` :
-                adminAccounts.map((acc) => `
-                  <div class="row-between wrap list-row">
-                    <div><strong>${esc(acc.displayName)}</strong><div class="subtle">${esc(acc.email)} • ${esc(acc.branch || "ALL")}</div></div>
-                    <div class="row">
-                      <button class="chip ${acc.active ? "active" : ""}" data-act="toggle-admin" data-id="${esc(acc.id)}" data-active="${acc.active ? "1" : "0"}">${acc.active ? "Active" : "Paused"}</button>
-                      <button class="btn btn-outline btn-xs" data-act="delete-admin" data-id="${esc(acc.id)}">Remove</button>
-                    </div>
-                  </div>`).join("")}` : ""}
-          </div>
-        </details>` : ""}
+        ${hubHeader("Integrations & System", "Payments, cloud storage & exports")}
+        <div class="hub-list">
+          ${hubRow({ icon: "💳", title: "Razorpay Settings", sub: rzpConfigured ? `Connected (${String(razorpayPublic.mode || "test").toUpperCase()})` : "Not configured yet", attrs: `data-act="open-razorpay-setup"` })}
+          ${hubRow({ icon: "📲", title: "Messaging Gateway Settings", sub: "WhatsApp/SMS absent alert setup (Not configured yet)", attrs: `data-act="open-messaging-gateway"` })}
+          ${hubRow({ icon: "☁️", title: "Google Drive Bridge", sub: driveConfigured ? "Connected for video solutions" : "Not configured yet", attrs: `data-act="open-drive-setup"` })}
+          ${hubRow({ icon: "🔔", title: "Notification Settings", sub: "Browser alert preferences", attrs: `data-act="open-notif-modal"` })}
+          ${hubRow({ icon: "⬇️", title: "Export Reports", sub: "Download PDF & CSV summaries", attrs: `data-act="open-export"` })}
+        </div>
+      ` : `
+        ${hubHeader("Updates", "Notices & announcements")}
+        <div class="hub-list">
+          ${hubRow({ icon: "📣", title: "Announcements & Updates", sub: "View circulars & test reminders", attrs: `data-nav="TASKS" data-sub="UPDATES"` })}
+          ${hubRow({ icon: "🔔", title: "Notification Settings", sub: "Browser alert preferences", attrs: `data-act="open-notif-modal"` })}
+        </div>
+      `}
+
+      ${hubHeader("Account & Appearance", "Profile, theme & session")}
+      <div class="hub-list">
+        ${hubRow({ icon: state.dark ? "☀️" : "🌙", title: state.dark ? "Switch to Light Mode" : "Switch to Dark Mode", sub: state.dark ? "Dark Glass theme active" : "Light Glass theme active", attrs: `data-act="toggle-theme"` })}
+        ${hubRow({ icon: "✏️", title: "Edit Profile", sub: "Update name & branch details", attrs: `data-act="open-edit-profile"` })}
+        ${hubRow({ icon: "ℹ️", title: "About Academy", sub: "Branches, contact info & version", attrs: `data-act="open-about"` })}
+        ${hubRow({ icon: "↪", title: "Sign Out", sub: "Exit this portal session", attrs: `data-act="sign-out"` })}
+      </div>
     `;
   }
 
@@ -270,20 +316,79 @@ export function renderTeacherView(state) {
     const selBranch = state.attBranch || profile.branch || "GGC";
     const selDate = state.attDate || todayIso();
     const selBatchId = state.attBatchId || "";
-    const batchStudents = students.filter((s) =>
-      s.branch === selBranch && (!selBatchId || s.batchId === selBatchId || batches.find((b) => b.id === selBatchId)?.grade === s.grade)
-    );
+    const selBoard = state.attBoard || "ALL";
+    const sortMode = state.attSortMode || "NAME";
+    const streamFilters = state.attStreamFilters || {}; // grade -> "ALL" | "SCIENCE" | "COMMERCE" | "HUMANITIES" | "UNASSIGNED"
+    const expandedMap = state.attExpanded || {}; // grade -> boolean (default true)
+    const selectedBatch = selBatchId ? batches.find((b) => b.id === selBatchId) : null;
+
+    const baseStudents = students.filter((s) => {
+      if (s.branch !== selBranch) return false;
+      if (selBoard !== "ALL" && s.board !== selBoard) return false;
+      if (selectedBatch) {
+        if (s.batchId === selBatchId) return true;
+        return Number(selectedBatch.grade) === Number(s.grade);
+      }
+      return true;
+    });
+
     const marks = state.attMarks || {};
+    const isPresentChecked = (s) => {
+      if (Object.prototype.hasOwnProperty.call(marks, s.id)) {
+        return marks[s.id] === "PRESENT";
+      }
+      const existing = attendance.find((a) => a.studentId === s.id && a.date === selDate)?.status;
+      return existing === "PRESENT";
+    };
+
+    const sortStudents = (list) => {
+      return [...list].sort((a, b) => {
+        if (sortMode === "ROLL") {
+          const ra = String(a.rollNumber || "").trim();
+          const rb = String(b.rollNumber || "").trim();
+          if (ra && rb && ra !== rb) return ra.localeCompare(rb, undefined, { numeric: true });
+          if (ra && !rb) return -1;
+          if (!ra && rb) return 1;
+        }
+        return String(a.fullName || "").localeCompare(String(b.fullName || ""));
+      });
+    };
+
+    const standards = [6, 7, 8, 9, 10, 11, 12];
+    const groups = standards.map((g) => {
+      const inGrade = baseStudents.filter((s) => Number(s.grade) === g);
+      const stFilter = streamFilters[g] || "ALL";
+      const visible = g >= 11 && stFilter !== "ALL"
+        ? inGrade.filter((s) => {
+            const norm = seniorStreamOrNull(g, s.stream);
+            return stFilter === "UNASSIGNED" ? !norm : norm === stFilter;
+          })
+        : inGrade;
+      const sorted = sortStudents(visible);
+      const presentCount = sorted.filter(isPresentChecked).length;
+      const streamCounts = g >= 11 ? {
+        SCIENCE: inGrade.filter((s) => seniorStreamOrNull(g, s.stream) === "SCIENCE").length,
+        COMMERCE: inGrade.filter((s) => seniorStreamOrNull(g, s.stream) === "COMMERCE").length,
+        HUMANITIES: inGrade.filter((s) => seniorStreamOrNull(g, s.stream) === "HUMANITIES").length,
+        UNASSIGNED: inGrade.filter((s) => !seniorStreamOrNull(g, s.stream)).length
+      } : null;
+      return { grade: g, all: inGrade, visible: sorted, presentCount, stFilter, streamCounts };
+    }).filter((grp) => grp.all.length > 0);
+
+    const totalVisible = groups.reduce((a, g) => a + g.visible.length, 0);
+    const totalPresent = groups.reduce((a, g) => a + g.presentCount, 0);
+    const totalAbsent = Math.max(0, totalVisible - totalPresent);
+
     return `
       <div class="card col-lg">
         <div class="row-between wrap">
           <div>
-            <strong style="font-family:var(--font-display);font-size:18px">Mark Daily Attendance</strong>
-            <div class="subtle">${batchStudents.length} students selected</div>
+            <strong style="font-family:var(--font-display);font-size:18px">Present-Only Attendance</strong>
+            <div class="subtle">Tap students who are <strong>Present</strong> — unmarked students automatically save as <strong>Absent</strong>.</div>
           </div>
           <div class="row wrap">
-            <button class="btn btn-outline btn-xs" data-act="att-all" data-val="PRESENT">All Present</button>
-            <button class="btn btn-outline btn-xs" data-act="att-all" data-val="ABSENT">All Absent</button>
+            <span class="pill pill-accent">${totalPresent} Present</span>
+            <span class="pill pill-danger">${totalAbsent} Absent</span>
           </div>
         </div>
         <div class="chip-row">
@@ -295,38 +400,90 @@ export function renderTeacherView(state) {
             <input class="input" type="date" id="att-date" value="${esc(selDate)}" />
           </div>
           <div>
+            <label class="field-label">Board</label>
+            <select class="select" id="att-board">
+              <option value="ALL" ${selBoard === "ALL" ? "selected" : ""}>All Boards</option>
+              ${BOARDS.map((b) => `<option value="${esc(b.id)}" ${selBoard === b.id ? "selected" : ""}>${esc(b.label)}</option>`).join("")}
+            </select>
+          </div>
+          <div>
             <label class="field-label">Batch</label>
             <select class="select" id="att-batch">
               <option value="">All in ${branchLabel(selBranch)}</option>
               ${batches.filter((b) => b.branch === selBranch).map((b) => `<option value="${esc(b.id)}" ${selBatchId === b.id ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
             </select>
           </div>
-          <div>
-            <label class="field-label">Subject</label>
+        </div>
+        <div class="row-between wrap">
+          <div class="flex-1" style="min-width:180px">
+            <label class="field-label">Subject / Lecture</label>
             <input class="input" id="att-subject" placeholder="e.g., Mathematics" value="${esc(state.attSubject || "")}" />
+          </div>
+          <div class="row wrap" style="padding-top:18px">
+            <button class="btn btn-outline btn-xs" data-act="att-sort" data-val="${sortMode === "NAME" ? "ROLL" : "NAME"}">Sort: ${sortMode === "ROLL" ? "Roll No" : "Name A–Z"}</button>
+            <button class="btn btn-outline btn-xs" data-act="att-all" data-val="PRESENT">All Present</button>
+            <button class="btn btn-outline btn-xs" data-act="att-all" data-val="ABSENT">Clear All</button>
           </div>
         </div>
       </div>
-      ${batchStudents.length === 0 ? `<div class="card empty-state"><div class="empty-icon">👥</div><strong>No students in this selection</strong></div>` : `
-        <div class="col">
-          ${batchStudents.map((s) => {
-            const existing = attendance.find((a) => a.studentId === s.id && a.date === selDate)?.status;
-            const st = marks[s.id] || existing || "PRESENT";
+
+      ${groups.length === 0 ? `<div class="card empty-state"><div class="empty-icon">👥</div><strong>No students in this selection</strong><div class="subtle">Try switching branch, board, or batch filters above.</div></div>` : `
+        <div class="col-lg">
+          ${groups.map((grp) => {
+            const open = expandedMap[grp.grade] !== false;
+            const label = grp.grade >= 11 && grp.stFilter !== "ALL"
+              ? `Class ${grp.grade} – ${grp.stFilter === "UNASSIGNED" ? "Unassigned / All" : streamLabel(grp.stFilter)}`
+              : `Class ${grp.grade}`;
             return `
-              <div class="card row-between">
-                <div class="col flex-1">
-                  <strong>${esc(s.fullName)}</strong>
-                  <span class="subtle">${esc(batchDisplayLabel(s.board, s.grade, s.stream))} • Overall ${attendancePercent(s)}%</span>
-                </div>
-                <div class="att-toggle">
-                  <button class="${st === "PRESENT" ? "P" : ""}" data-act="mark-att" data-sid="${esc(s.id)}" data-val="PRESENT">P</button>
-                  <button class="${st === "ABSENT" ? "A" : ""}" data-act="mark-att" data-sid="${esc(s.id)}" data-val="ABSENT">A</button>
-                  <button class="${st === "LATE" ? "L" : ""}" data-act="mark-att" data-sid="${esc(s.id)}" data-val="LATE">L</button>
-                </div>
-              </div>`;
+              <section class="att-section ${open ? "is-open" : ""}" data-standard="${grp.grade}">
+                <button type="button" class="att-section-header" data-act="att-toggle-sec" data-grade="${grp.grade}" aria-expanded="${open}">
+                  <div class="col" style="gap:2px">
+                    <strong style="font-size:16px">${esc(label)}</strong>
+                    <span class="subtle">${grp.presentCount}/${grp.visible.length} Present${grp.grade >= 11 ? " • Filter by stream below" : ""}</span>
+                  </div>
+                  <div class="row" style="gap:8px">
+                    <span class="pill ${grp.presentCount > 0 ? "pill-accent" : "pill-info"}">${grp.presentCount}/${grp.visible.length}</span>
+                    <span class="att-chevron">▾</span>
+                  </div>
+                </button>
+                ${open ? `
+                  <div class="att-section-body">
+                    ${grp.grade >= 11 ? `
+                      <div class="chip-row">
+                        <button type="button" class="chip ${grp.stFilter === "ALL" ? "active" : ""}" data-act="att-sec-stream" data-grade="${grp.grade}" data-val="ALL">All Streams (${grp.all.length})</button>
+                        ${SENIOR_STREAMS.map((st) => `<button type="button" class="chip ${grp.stFilter === st.id ? "active" : ""}" data-act="att-sec-stream" data-grade="${grp.grade}" data-val="${st.id}">${st.label} (${grp.streamCounts[st.id] || 0})</button>`).join("")}
+                        ${(grp.streamCounts.UNASSIGNED || 0) > 0 ? `<button type="button" class="chip ${grp.stFilter === "UNASSIGNED" ? "active" : ""}" data-act="att-sec-stream" data-grade="${grp.grade}" data-val="UNASSIGNED">Unassigned (${grp.streamCounts.UNASSIGNED})</button>` : ""}
+                      </div>` : ""}
+                    <div class="row wrap" style="justify-content:space-between">
+                      <span class="subtle">${grp.visible.length} student(s)</span>
+                      <div class="row wrap" style="gap:6px">
+                        <button type="button" class="btn btn-volt btn-xs" data-act="att-sec-all" data-grade="${grp.grade}" data-val="PRESENT">All Present</button>
+                        <button type="button" class="btn btn-outline btn-xs" data-act="att-sec-all" data-grade="${grp.grade}" data-val="ABSENT">Clear All</button>
+                      </div>
+                    </div>
+                    ${grp.visible.length === 0 ? `<div class="subtle" style="padding:10px 4px">No students in this stream filter.</div>` : `
+                      <div class="att-grid">
+                        ${grp.visible.map((s) => {
+                          const checked = isPresentChecked(s);
+                          const stBadge = grp.grade >= 11 ? ` • ${displayStreamFor(s.grade, s.stream)}` : "";
+                          return `
+                            <button type="button" class="att-present-row ${checked ? "is-present" : ""}" data-act="toggle-att-present" data-sid="${esc(s.id)}" aria-pressed="${checked}">
+                              <div class="row" style="gap:10px;min-width:0;flex:1">
+                                <span class="att-checkbox" aria-hidden="true">${checked ? "✓" : ""}</span>
+                                <div class="col" style="gap:2px;min-width:0">
+                                  <strong class="truncate">${esc(s.fullName)}</strong>
+                                  <span class="subtle truncate">${s.rollNumber ? `Roll #${esc(s.rollNumber)} • ` : ""}${esc(boardLabel(s.board))}${esc(stBadge)} • ${attendancePercent(s)}%</span>
+                                </div>
+                              </div>
+                              <span class="att-row-badge">${checked ? "Present" : "Absent"}</span>
+                            </button>`;
+                        }).join("")}
+                      </div>`}
+                  </div>` : ""}
+              </section>`;
           }).join("")}
         </div>
-        <button class="btn btn-full" data-act="save-attendance">Save Attendance & Queue Absent Alerts</button>`}
+        <button class="btn btn-volt btn-full" data-act="save-attendance">Save Attendance (${totalPresent} Present • ${totalAbsent} Absent)</button>`}
     `;
   }
 
@@ -750,14 +907,19 @@ function renderStudentTableAndCards(list) {
 }
 
 export function teacherDockItems(isMainAdmin, pendingDoubts, pendingOnlinePayments = 0) {
-  const items = [
-    { id: "HOME", label: "Dashboard", icon: "🏠", badge: 0, section: "MAIN" },
-    { id: "ATTENDANCE", label: "Attend", icon: "📅", badge: 0, section: "ACADEMICS" }
+  if (isMainAdmin) {
+    return [
+      { id: "HOME", label: "Home", icon: "🏠", badge: 0, section: "MAIN", tag: "nav_tab_home" },
+      { id: "ACADEMICS", label: "Academics", icon: "🎓", badge: pendingDoubts, section: "MAIN", tag: "nav_tab_academics" },
+      { id: "FEES", label: "Finance", icon: "💳", badge: pendingOnlinePayments, section: "MAIN", tag: "nav_tab_finance" },
+      { id: "INBOX", label: "Inbox", icon: "📥", badge: 0, section: "MAIN", tag: "nav_tab_inbox" },
+      { id: "MORE", label: "More", icon: "☰", badge: 0, section: "SETTINGS", tag: "nav_tab_more" }
+    ];
+  }
+  return [
+    { id: "HOME", label: "Home", icon: "🏠", badge: 0, section: "MAIN", tag: "nav_tab_home" },
+    { id: "CLASSES", label: "Classes", icon: "👥", badge: 0, section: "MAIN", tag: "nav_tab_classes" },
+    { id: "TESTS_AI", label: "Tests & AI", icon: "✨", badge: pendingDoubts, section: "MAIN", tag: "nav_tab_tests_ai" },
+    { id: "MORE", label: "More", icon: "☰", badge: 0, section: "SETTINGS", tag: "nav_tab_more" }
   ];
-  if (isMainAdmin) items.push({ id: "FEES", label: "Fees & Dir", icon: "👥", badge: pendingOnlinePayments, section: "FINANCE" });
-  items.push({ id: "TASKS", label: "Tasks", icon: "📝", badge: 0, section: "ACADEMICS" });
-  items.push({ id: "DOUBTS", label: "Doubts", icon: "💬", badge: pendingDoubts, section: "ACADEMICS" });
-  items.push({ id: "PAPER_STUDIO", label: "Papers", icon: "📄", badge: 0, section: "TOOLS" });
-  items.push({ id: "AI_CHECKER", label: "AI Check", icon: "✨", badge: 0, section: "TOOLS" });
-  return items;
 }

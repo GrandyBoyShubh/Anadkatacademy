@@ -44,6 +44,11 @@ export const BOARDS = [
 ];
 
 export const STREAMS = ["FOUNDATION", "SCIENCE", "COMMERCE", "HUMANITIES"];
+export const SENIOR_STREAMS = [
+  { id: "SCIENCE", label: "Science" },
+  { id: "COMMERCE", label: "Commerce" },
+  { id: "HUMANITIES", label: "Arts" }
+];
 export const SUBJECT_SUGGESTIONS = [
   "Mathematics", "Physics", "Chemistry", "Biology", "Science",
   "English", "Accountancy", "Economics", "Business Studies", "Social Studies"
@@ -104,16 +109,63 @@ export function boardLabel(code) {
   return (BOARDS.find((b) => b.id === code) || BOARDS[0]).label;
 }
 
+export function normalizeStreamRaw(raw) {
+  const s = String(raw || "").trim().toUpperCase();
+  if (s === "SCIENCE") return "SCIENCE";
+  if (s === "COMMERCE") return "COMMERCE";
+  if (s === "HUMANITIES" || s === "ARTS") return "HUMANITIES";
+  if (s === "FOUNDATION") return "FOUNDATION";
+  if (s === "ALL" || s === "ALL STREAMS") return "ALL";
+  return "";
+}
+
+export function seniorStreamOrNull(grade, raw) {
+  const g = Number(grade) || 0;
+  if (g !== 11 && g !== 12) return null;
+  const n = normalizeStreamRaw(raw);
+  return (n === "SCIENCE" || n === "COMMERCE" || n === "HUMANITIES") ? n : null;
+}
+
 export function streamLabel(code) {
-  const s = String(code || "FOUNDATION");
-  return s.charAt(0) + s.slice(1).toLowerCase();
+  const norm = normalizeStreamRaw(code);
+  if (norm === "SCIENCE") return "Science";
+  if (norm === "COMMERCE") return "Commerce";
+  if (norm === "HUMANITIES") return "Arts";
+  if (norm === "ALL") return "All Streams";
+  if (norm === "FOUNDATION") return "Foundation";
+  const s = String(code || "").trim();
+  if (!s) return "Unassigned / All";
+  return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+}
+
+export function displayStreamFor(grade, raw) {
+  const g = Number(grade) || 0;
+  if (g === 11 || g === 12) {
+    const s = seniorStreamOrNull(g, raw);
+    return s ? streamLabel(s) : "Unassigned / All";
+  }
+  return "Foundation";
+}
+
+export function matchesStreamTarget(studentGrade, studentStream, targetStream, targetStreams = []) {
+  const g = Number(studentGrade) || 0;
+  if (g !== 11 && g !== 12) return true;
+  const rawList = Array.isArray(targetStreams) ? targetStreams.map(normalizeStreamRaw).filter(Boolean) : [];
+  if (rawList.includes("ALL")) return true;
+  const single = normalizeStreamRaw(targetStream);
+  if (rawList.length === 0 && (!single || single === "ALL" || single === "FOUNDATION")) return true;
+  const studentNorm = seniorStreamOrNull(g, studentStream);
+  // Legacy Class 11/12 record without a stream assigned stays visible safely
+  if (!studentNorm) return true;
+  if (rawList.length > 0) return rawList.includes(studentNorm);
+  return single === studentNorm;
 }
 
 export function batchDisplayLabel(board, grade, stream, branch = null) {
   const g = Number(grade) || 10;
   const base = g <= 10
     ? `Class ${g} • ${boardLabel(board)}`
-    : `Class ${g} ${streamLabel(stream)} • ${boardLabel(board)}`;
+    : `Class ${g} ${displayStreamFor(g, stream)} • ${boardLabel(board)}`;
   return branch ? `${base} (${branchLabel(branch)})` : base;
 }
 

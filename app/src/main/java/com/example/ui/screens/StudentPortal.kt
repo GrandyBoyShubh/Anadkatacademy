@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -47,8 +48,13 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.EventBusy
+import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LaptopChromebook
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Person
@@ -139,6 +145,7 @@ import com.example.ui.components.AcademyFloatingDock
 import com.example.ui.components.AcademyHeroBanner
 import com.example.ui.components.AcademyModernRail
 import com.example.ui.components.FloatingDockItem
+import com.example.ui.components.HubSubScreenBackBar
 import com.example.ui.components.AttachmentPreviewChip
 import com.example.ui.components.AttendanceDonutRing
 import com.example.ui.components.EmptyStateView
@@ -154,7 +161,12 @@ import com.example.util.ExamNotificationHelper
 import com.example.util.MediaFileHelper
 import com.example.util.PdfReportHelper
 import com.example.util.PreparedUploadFile
+import com.example.data.LeaveCategory
+import com.example.data.PracticeStatus
+import com.example.data.UserRole
+import com.example.viewmodel.AcademyFeaturesViewModel
 import com.example.viewmodel.AiDoubtSolverViewModel
+import com.example.viewmodel.PracticeLoopViewModel
 import com.example.viewmodel.ProfileViewModel
 import com.example.viewmodel.StudentViewModel
 import kotlinx.coroutines.launch
@@ -163,12 +175,11 @@ import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private enum class StudentTab(val label: String, val icon: ImageVector) {
-    HOME("Home", Icons.Rounded.Home),
-    ATTENDANCE("Attend", Icons.Rounded.CalendarMonth),
-    STUDY("HW & Tests", Icons.Rounded.Assignment),
-    FEES("Fees", Icons.Rounded.Payments),
-    UPDATES("Updates", Icons.Rounded.NotificationsActive)
+private enum class StudentTab(val label: String, val icon: ImageVector, val navTag: String) {
+    HOME("Home", Icons.Rounded.Home, "nav_tab_home"),
+    LEARN("Learn", Icons.Rounded.MenuBook, "nav_tab_learn"),
+    DOUBTS("Doubts", Icons.Rounded.QuestionAnswer, "nav_tab_doubts"),
+    MORE("More", Icons.Rounded.Menu, "nav_tab_more")
 }
 
 @Composable
@@ -177,6 +188,8 @@ fun StudentPortal(
     profileViewModel: ProfileViewModel,
     viewModel: StudentViewModel,
     aiDoubtViewModel: AiDoubtSolverViewModel,
+    featuresViewModel: AcademyFeaturesViewModel? = null,
+    practiceViewModel: PracticeLoopViewModel? = null,
     initialTabKey: String? = null,
     onConsumeInitialTab: () -> Unit = {},
     onSignOut: () -> Unit
@@ -218,6 +231,38 @@ fun StudentPortal(
         }
     }
 
+    val practiceRule by (featuresViewModel?.practiceRule
+        ?: kotlinx.coroutines.flow.MutableStateFlow(com.example.data.PracticeDeadlineRule())).collectAsStateWithLifecycle()
+    val checkedPapers by (featuresViewModel?.checkedPapers
+        ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
+    val onlineTests by (featuresViewModel?.onlineTests
+        ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
+    val onlineTestSubmissions by (featuresViewModel?.onlineTestSubmissions
+        ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
+    val myLeaveRequests by (featuresViewModel?.leaveRequests
+        ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
+    val timetableSlots by (featuresViewModel?.timetableSlots
+        ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
+    val academyPopups by (featuresViewModel?.popups
+        ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
+    val featuresBusy by (featuresViewModel?.busy
+        ?: kotlinx.coroutines.flow.MutableStateFlow(false)).collectAsStateWithLifecycle()
+    val featuresFeedback by (featuresViewModel?.feedback
+        ?: kotlinx.coroutines.flow.MutableStateFlow<String?>(null)).collectAsStateWithLifecycle()
+
+    LaunchedEffect(featuresFeedback) {
+        if (featuresFeedback != null) {
+            snackbarHostState.showSnackbar(featuresFeedback!!)
+            featuresViewModel?.clearFeedback()
+        }
+    }
+
+    LaunchedEffect(checkedPapers) {
+        if (checkedPapers.isNotEmpty()) {
+            featuresViewModel?.checkAndAlertOverduePractice(checkedPapers)
+        }
+    }
+
     val batches = (batchesState as? UiState.Success)?.data.orEmpty()
     val student = (studentRecordsState as? UiState.Success)?.data?.firstOrNull()
     val attendance = (attendanceState as? UiState.Success)?.data.orEmpty()
@@ -237,15 +282,29 @@ fun StudentPortal(
             q.matchesStudent(profile, student) && q.isOpenForStudent && q.id !in submittedQuizIds
         }
     }
+    val pendingPracticeCount = remember(checkedPapers) {
+        checkedPapers.count { it.practiceStatusEnum != PracticeStatus.COMPLETED }
+    }
+    val openOnlineTestCount = remember(onlineTests, onlineTestSubmissions, profile, student) {
+        val doneIds = onlineTestSubmissions.map { it.testId }.toSet()
+        onlineTests.count { it.active && it.matchesStudent(profile, student) && it.id !in doneIds }
+    }
     val pendingTeacherDoubtsCount = remember(myTeacherDoubts) { myTeacherDoubts.count { it.isPending } }
     val solvedTeacherDoubtsCount = remember(myTeacherDoubts) { myTeacherDoubts.count { !it.isPending } }
 
-    // Filter updates targeting this student's board/grade or ALL
-    val myUpdates = remember(allUpdates, profile) {
+    // Filter updates targeting this student's board/grade/stream or ALL
+    val myUpdates = remember(allUpdates, profile, student) {
+        val effectiveStream = student?.stream?.takeIf { it.isNotBlank() } ?: profile.stream
         allUpdates.filter { upd ->
             val boardOk = upd.targetBoard == "ALL" || upd.targetBoard == profile.board
             val gradeOk = upd.targetGradeInt == 0 || upd.targetGradeInt == profile.gradeInt
-            boardOk && gradeOk
+            val streamOk = AcademicStream.matchesStreamTarget(
+                studentGrade = profile.gradeInt,
+                studentStreamRaw = effectiveStream,
+                targetStream = upd.targetStream,
+                targetStreams = upd.targetStreams
+            )
+            boardOk && gradeOk && streamOk
         }.sortedByDescending { it.createdAt?.seconds ?: 0L }
     }
 
@@ -323,6 +382,8 @@ fun StudentPortal(
     }
 
     var activeTab by remember { mutableStateOf(StudentTab.HOME) }
+    var learnSubView by remember { mutableStateOf<String?>(null) } // null, "ATTENDANCE", "STUDY"
+    var moreSubView by remember { mutableStateOf<String?>(null) }  // null, "FEES", "UPDATES"
     var studySubTab by remember { mutableIntStateOf(0) } // 0 = HW, 1 = Tests
     var updatesSubTab by remember { mutableIntStateOf(0) } // 0 = Updates, 1 = Profile
     var submittingHomework by remember { mutableStateOf<HomeworkAssignment?>(null) }
@@ -330,6 +391,11 @@ fun StudentPortal(
     var showAiDoubtSolver by remember { mutableStateOf(false) }
     var showAskTeacher by remember { mutableStateOf(false) }
     var showLectureQuizzes by remember { mutableStateOf(false) }
+    var showCheckedPapers by remember { mutableStateOf(false) }
+    var showOnlineTests by remember { mutableStateOf(false) }
+    var showPerformance by remember { mutableStateOf(false) }
+    var showClassTimetable by remember { mutableStateOf(false) }
+    var showApplyLeave by remember { mutableStateOf(false) }
 
     LaunchedEffect(myTeacherDoubts, profile.alertsEnabled) {
         if (myTeacherDoubts.isEmpty()) return@LaunchedEffect
@@ -366,20 +432,24 @@ fun StudentPortal(
     LaunchedEffect(initialTabKey) {
         when (initialTabKey) {
             ExamNotificationHelper.TAB_FEES -> {
-                activeTab = StudentTab.FEES
+                activeTab = StudentTab.MORE
+                moreSubView = "FEES"
                 onConsumeInitialTab()
             }
             ExamNotificationHelper.TAB_ATTENDANCE -> {
-                activeTab = StudentTab.ATTENDANCE
+                activeTab = StudentTab.LEARN
+                learnSubView = "ATTENDANCE"
                 onConsumeInitialTab()
             }
             ExamNotificationHelper.TAB_UPDATES -> {
-                activeTab = StudentTab.UPDATES
+                activeTab = StudentTab.MORE
+                moreSubView = "UPDATES"
                 updatesSubTab = 0
                 unreadCount = 0
                 onConsumeInitialTab()
             }
             ExamNotificationHelper.TAB_DOUBTS -> {
+                activeTab = StudentTab.DOUBTS
                 showAskTeacher = true
                 unreadSolutionsCount = 0
                 onConsumeInitialTab()
@@ -419,12 +489,19 @@ fun StudentPortal(
 
     val myHomework = remember(allHomework, profile, student) {
         val exactBatch = student?.batchId.orEmpty()
+        val effectiveStream = student?.stream?.takeIf { it.isNotBlank() } ?: profile.stream
         allHomework.filter { hw ->
             val boardGradeMatch = hw.board == profile.board && hw.gradeInt == profile.gradeInt
+            val streamMatch = AcademicStream.matchesStreamTarget(
+                studentGrade = profile.gradeInt,
+                studentStreamRaw = effectiveStream,
+                targetStream = hw.stream,
+                targetStreams = hw.targetStreams
+            )
             val branchMatch = hw.batchId.isBlank() ||
                 (exactBatch.isNotBlank() && hw.batchId == exactBatch) ||
                 hw.batchId.endsWith("_${profile.branchEnum.name.lowercase()}")
-            boardGradeMatch && branchMatch
+            boardGradeMatch && streamMatch && branchMatch
         }.sortedByDescending { it.createdAt?.seconds ?: 0L }
     }
 
@@ -442,6 +519,62 @@ fun StudentPortal(
             profile = profile,
             viewModel = aiDoubtViewModel,
             onBack = { showAiDoubtSolver = false }
+        )
+    } else if (showCheckedPapers && featuresViewModel != null && practiceViewModel != null) {
+        CheckedPapersScreen(
+            papers = checkedPapers,
+            deadlineRule = practiceRule,
+            isTeacherView = false,
+            isMainAdmin = false,
+            adminName = profile.displayName,
+            featureRepo = featuresViewModel.featureRepo,
+            practiceVm = practiceViewModel,
+            onSaveDeadlineRule = { _, _, _, _ -> },
+            onCheckOverdue = { list -> featuresViewModel.checkAndAlertOverduePractice(list) },
+            onBack = { showCheckedPapers = false }
+        )
+    } else if (showOnlineTests && featuresViewModel != null) {
+        OnlineTestsScreen(
+            profile = profile,
+            studentRecord = student,
+            tests = onlineTests,
+            submissions = onlineTestSubmissions,
+            isTeacherView = false,
+            busy = featuresBusy,
+            onCreateTest = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
+            onToggleTestStatus = { _, _ -> },
+            onSubmitTest = { test, answers, submitReason ->
+                featuresViewModel.submitOnlineTest(test, student, profile, answers, submitReason)
+            },
+            onGradeSubmission = { _, _, _, _ -> },
+            onBack = { showOnlineTests = false }
+        )
+    } else if (showPerformance) {
+        StudentPerformanceScreen(
+            studentName = profile.displayName,
+            results = results,
+            homework = myHomework,
+            submissions = submissions,
+            onBack = { showPerformance = false }
+        )
+    } else if (showClassTimetable && featuresViewModel != null) {
+        ClassTimetableScreen(
+            profile = profile,
+            studentRecord = student,
+            slots = timetableSlots,
+            canEdit = false, // Read-only for students!
+            onUpsertSlot = { _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+            onDeleteSlot = {},
+            onBack = { showClassTimetable = false }
+        )
+    } else if (showApplyLeave && featuresViewModel != null) {
+        StudentApplyLeaveScreen(
+            ownRequests = myLeaveRequests,
+            busy = featuresBusy,
+            onSubmitLeave = { startDate, endDate, reason ->
+                featuresViewModel.submitLeaveRequest(profile, LeaveCategory.STUDENT_ADVANCE, startDate, endDate, reason)
+            },
+            onBack = { showApplyLeave = false }
         )
     } else if (showLectureQuizzes) {
         StudentLectureQuizScreen(
@@ -540,31 +673,44 @@ fun StudentPortal(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 700.dp
 
-        val dockItems = remember(unreadCount) {
+        val dockItems = remember(unreadCount, unreadSolutionsCount) {
             StudentTab.entries.map { tab ->
-                val shortLabel = when (tab) {
-                    StudentTab.HOME -> "Home"
-                    StudentTab.ATTENDANCE -> "Attend"
-                    StudentTab.STUDY -> "Study"
-                    StudentTab.FEES -> "Fees"
-                    StudentTab.UPDATES -> "Alerts"
+                val badge = when (tab) {
+                    StudentTab.DOUBTS -> unreadSolutionsCount
+                    StudentTab.MORE -> unreadCount
+                    else -> 0
                 }
                 FloatingDockItem(
                     id = tab.name,
-                    label = shortLabel,
+                    label = tab.label,
                     icon = tab.icon,
-                    badgeCount = if (tab == StudentTab.UPDATES) unreadCount else 0,
-                    testTag = "student_tab_${tab.name.lowercase()}"
+                    badgeCount = badge,
+                    testTag = tab.navTag
                 )
             }
         }
 
+        val onStudentDockSelect: (String) -> Unit = { id ->
+            val target = StudentTab.valueOf(id)
+            if (target == activeTab) {
+                when (target) {
+                    StudentTab.LEARN -> learnSubView = null
+                    StudentTab.MORE -> moreSubView = null
+                    else -> {}
+                }
+            } else {
+                activeTab = target
+            }
+            if (target == StudentTab.MORE && moreSubView == "UPDATES") unreadCount = 0
+        }
+
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
             snackbarHost = { SnackbarHost(snackbarHostState) },
             floatingActionButton = {
-                if (activeTab == StudentTab.HOME || activeTab == StudentTab.STUDY) {
+                if (activeTab == StudentTab.HOME || activeTab == StudentTab.LEARN) {
                     ExtendedFloatingActionButton(
                         onClick = { showAiDoubtSolver = true },
                         shape = RoundedCornerShape(18.dp),
@@ -586,11 +732,7 @@ fun StudentPortal(
                     AcademyFloatingDock(
                         items = dockItems,
                         selectedId = activeTab.name,
-                        onSelect = { id ->
-                            val tab = StudentTab.valueOf(id)
-                            activeTab = tab
-                            if (tab == StudentTab.UPDATES) unreadCount = 0
-                        }
+                        onSelect = onStudentDockSelect
                     )
                 }
             }
@@ -600,136 +742,256 @@ fun StudentPortal(
                     AcademyModernRail(
                         items = dockItems,
                         selectedId = activeTab.name,
-                        onSelect = { id ->
-                            val tab = StudentTab.valueOf(id)
-                            activeTab = tab
-                            if (tab == StudentTab.UPDATES) unreadCount = 0
-                        }
+                        onSelect = onStudentDockSelect
                     )
                 }
 
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background),
+                        .fillMaxSize(),
                     contentAlignment = Alignment.TopCenter
                 ) {
                     val contentMod = Modifier.fillMaxSize().widthIn(max = 840.dp)
                     when (activeTab) {
-                        StudentTab.HOME -> StudentHomeTab(
+                        StudentTab.HOME -> StudentCleanHomeDashboard(
                             profile = profile,
                             student = student,
-                            batches = batches,
-                            homeworkList = myHomework,
-                            submissions = submissions,
+                            results = results,
+                            updates = myUpdates,
+                            timetableSlots = timetableSlots,
                             pendingPdfCount = pendingPdfCount,
-                            pendingDoubtsCount = pendingTeacherDoubtsCount,
-                            solvedDoubtsCount = solvedTeacherDoubtsCount,
-                            unreadSolutionsCount = unreadSolutionsCount,
-                            results = results,
-                            updates = myUpdates,
-                            onGoToAttendance = { activeTab = StudentTab.ATTENDANCE },
-                            onGoToHomework = { activeTab = StudentTab.STUDY; studySubTab = 0 },
-                            onGoToResults = { activeTab = StudentTab.STUDY; studySubTab = 1 },
-                            onGoToFees = { activeTab = StudentTab.FEES },
-                            onGoToUpdates = { activeTab = StudentTab.UPDATES; updatesSubTab = 0; unreadCount = 0 },
-                            onGoToProfile = { activeTab = StudentTab.UPDATES; updatesSubTab = 1 },
-                            onOpenAskTeacher = { showAskTeacher = true; unreadSolutionsCount = 0 },
-                            onOpenAiDoubtSolver = { showAiDoubtSolver = true },
                             openQuizCount = openQuizCount,
-                            completedQuizCount = myQuizAttempts.count { it.isSubmitted },
-                            onOpenLectureQuizzes = { showLectureQuizzes = true },
-                            showNotificationBanner = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                !hasNotifPermission && profile.alertsEnabled,
-                            onRequestNotifPermission = {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else {
-                                    ExamNotificationHelper.openSystemNotificationSettings(context)
+                            openOnlineTestCount = openOnlineTestCount,
+                            pendingPracticeCount = pendingPracticeCount,
+                            onOpenTimetable = {
+                                featuresViewModel?.track(profile, "TIMETABLE", "Viewed class timetable")
+                                showClassTimetable = true
+                            },
+                            onOpenHomework = {
+                                activeTab = StudentTab.LEARN
+                                studySubTab = 0
+                                learnSubView = "STUDY"
+                            },
+                            onOpenLectureQuizzes = {
+                                featuresViewModel?.track(profile, "LECTURE_QUIZ", "Opened lecture quizzes")
+                                showLectureQuizzes = true
+                            },
+                            onOpenOnlineTests = {
+                                featuresViewModel?.track(profile, "ONLINE_TESTS", "Opened online home tests")
+                                showOnlineTests = true
+                            },
+                            onOpenCheckedPapers = {
+                                featuresViewModel?.track(profile, "CHECKED_PAPERS", "Opened checked papers")
+                                showCheckedPapers = true
+                            },
+                            onOpenUpdates = {
+                                activeTab = StudentTab.MORE
+                                updatesSubTab = 0
+                                moreSubView = "UPDATES"
+                                unreadCount = 0
+                            },
+                            onOpenFees = {
+                                activeTab = StudentTab.MORE
+                                moreSubView = "FEES"
+                            },
+                            modifier = contentMod
+                        )
+
+                        StudentTab.LEARN -> when (learnSubView) {
+                            "ATTENDANCE" -> {
+                                BackHandler { learnSubView = null }
+                                Column(modifier = contentMod) {
+                                    HubSubScreenBackBar(
+                                        title = "Attendance History",
+                                        parentLabel = "Back to Learn",
+                                        onBack = { learnSubView = null }
+                                    )
+                                    StudentAttendanceTab(
+                                        student = student,
+                                        attendance = attendance,
+                                        modifier = Modifier.weight(1f).fillMaxWidth()
+                                    )
                                 }
-                            },
-                            onOpenNotifSettings = { ExamNotificationHelper.openSystemNotificationSettings(context) },
-                            modifier = contentMod
-                        )
-                        StudentTab.ATTENDANCE -> StudentAttendanceTab(
-                            student = student,
-                            attendance = attendance,
-                            modifier = contentMod
-                        )
-                        StudentTab.STUDY -> StudentHomeworkAndResultsTab(
-                            subTab = studySubTab,
-                            onSubTabChange = { studySubTab = it },
-                            studentName = profile.displayName,
-                            student = student,
-                            homeworkList = myHomework,
-                            submissions = submissions,
-                            results = results,
-                            onSubmitPdf = { hw -> submittingHomework = hw },
-                            onOpenAskTeacher = { showAskTeacher = true },
-                            onOpenHwAttachment = { hw ->
-                                scope.launch {
-                                    Toast.makeText(context, "Opening ${hw.attachmentName}...", Toast.LENGTH_SHORT).show()
-                                    viewModel.loadHomeworkChunks(hw.id)
-                                        .onSuccess { chunks ->
-                                            val bytes = MediaFileHelper.decodeChunksToBytes(chunks)
-                                            MediaFileHelper.openBytesWithSystemViewer(context, bytes, hw.attachmentName, hw.attachmentMimeType)
-                                                .onFailure { Toast.makeText(context, "No viewer app found", Toast.LENGTH_SHORT).show() }
-                                        }
-                                        .onFailure { Toast.makeText(context, "Failed to open attachment", Toast.LENGTH_SHORT).show() }
+                            }
+                            "STUDY" -> {
+                                BackHandler { learnSubView = null }
+                                Column(modifier = contentMod) {
+                                    HubSubScreenBackBar(
+                                        title = if (studySubTab == 0) "Homework & PDFs" else "Test Results",
+                                        parentLabel = "Back to Learn",
+                                        onBack = { learnSubView = null }
+                                    )
+                                    StudentHomeworkAndResultsTab(
+                                        subTab = studySubTab,
+                                        onSubTabChange = { studySubTab = it },
+                                        studentName = profile.displayName,
+                                        student = student,
+                                        homeworkList = myHomework,
+                                        submissions = submissions,
+                                        results = results,
+                                        onSubmitPdf = { hw -> submittingHomework = hw },
+                                        onOpenAskTeacher = { showAskTeacher = true },
+                                        onOpenHwAttachment = { hw ->
+                                            scope.launch {
+                                                Toast.makeText(context, "Opening ${hw.attachmentName}...", Toast.LENGTH_SHORT).show()
+                                                viewModel.loadHomeworkChunks(hw.id)
+                                                    .onSuccess { chunks ->
+                                                        val bytes = MediaFileHelper.decodeChunksToBytes(chunks)
+                                                        MediaFileHelper.openBytesWithSystemViewer(context, bytes, hw.attachmentName, hw.attachmentMimeType)
+                                                            .onFailure { Toast.makeText(context, "No viewer app found", Toast.LENGTH_SHORT).show() }
+                                                    }
+                                                    .onFailure { Toast.makeText(context, "Failed to open attachment", Toast.LENGTH_SHORT).show() }
+                                            }
+                                        },
+                                        onOpenOwnPdf = { sub ->
+                                            scope.launch {
+                                                Toast.makeText(context, "Opening ${sub.fileName}...", Toast.LENGTH_SHORT).show()
+                                                viewModel.loadOwnSubmissionChunks(sub.id)
+                                                    .onSuccess { chunks ->
+                                                        val bytes = MediaFileHelper.decodeChunksToBytes(chunks)
+                                                        MediaFileHelper.openBytesWithSystemViewer(context, bytes, sub.fileName, sub.mimeType)
+                                                            .onFailure { Toast.makeText(context, "Install a PDF viewer app", Toast.LENGTH_SHORT).show() }
+                                                    }
+                                                    .onFailure { Toast.makeText(context, "Failed to download PDF", Toast.LENGTH_SHORT).show() }
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f).fillMaxWidth()
+                                    )
                                 }
+                            }
+                            else -> StudentLearnHub(
+                                pendingPdfCount = pendingPdfCount,
+                                openQuizCount = openQuizCount,
+                                openOnlineTestCount = openOnlineTestCount,
+                                pendingPracticeCount = pendingPracticeCount,
+                                resultsCount = results.size,
+                                onOpenHomework = {
+                                    studySubTab = 0
+                                    learnSubView = "STUDY"
+                                },
+                                onOpenAttendance = { learnSubView = "ATTENDANCE" },
+                                onOpenTimetable = {
+                                    featuresViewModel?.track(profile, "TIMETABLE", "Viewed class timetable")
+                                    showClassTimetable = true
+                                },
+                                onOpenTestResults = {
+                                    studySubTab = 1
+                                    learnSubView = "STUDY"
+                                },
+                                onOpenOnlineTests = {
+                                    featuresViewModel?.track(profile, "ONLINE_TESTS", "Opened online home tests")
+                                    showOnlineTests = true
+                                },
+                                onOpenLectureQuizzes = {
+                                    featuresViewModel?.track(profile, "LECTURE_QUIZ", "Opened lecture quizzes")
+                                    showLectureQuizzes = true
+                                },
+                                onOpenCheckedPapers = {
+                                    featuresViewModel?.track(profile, "CHECKED_PAPERS", "Opened checked papers")
+                                    showCheckedPapers = true
+                                },
+                                onOpenPerformance = {
+                                    featuresViewModel?.track(profile, "PERFORMANCE_GRAPHS", "Opened performance graphs")
+                                    showPerformance = true
+                                },
+                                modifier = contentMod
+                            )
+                        }
+
+                        StudentTab.DOUBTS -> StudentDoubtsHub(
+                            pendingTeacherDoubts = pendingTeacherDoubtsCount,
+                            solvedTeacherDoubts = solvedTeacherDoubtsCount,
+                            unreadSolutionsCount = unreadSolutionsCount,
+                            onOpenAiDoubtSolver = { showAiDoubtSolver = true },
+                            onOpenAskTeacher = {
+                                showAskTeacher = true
+                                unreadSolutionsCount = 0
                             },
-                            onOpenOwnPdf = { sub ->
-                                scope.launch {
-                                    Toast.makeText(context, "Opening ${sub.fileName}...", Toast.LENGTH_SHORT).show()
-                                    viewModel.loadOwnSubmissionChunks(sub.id)
-                                        .onSuccess { chunks ->
-                                            val bytes = MediaFileHelper.decodeChunksToBytes(chunks)
-                                            MediaFileHelper.openBytesWithSystemViewer(context, bytes, sub.fileName, sub.mimeType)
-                                                .onFailure { Toast.makeText(context, "Install a PDF viewer app", Toast.LENGTH_SHORT).show() }
-                                        }
-                                        .onFailure { Toast.makeText(context, "Failed to download PDF", Toast.LENGTH_SHORT).show() }
+                            modifier = contentMod
+                        )
+
+                        StudentTab.MORE -> when (moreSubView) {
+                            "FEES" -> {
+                                BackHandler { moreSubView = null }
+                                Column(modifier = contentMod) {
+                                    HubSubScreenBackBar(
+                                        title = "Fees & Online Payment",
+                                        parentLabel = "Back to More",
+                                        onBack = { moreSubView = null }
+                                    )
+                                    StudentFeesTab(
+                                        profile = profile,
+                                        student = student,
+                                        payments = payments,
+                                        onlineLogs = onlinePaymentLogs,
+                                        razorpayConfig = razorpayConfig,
+                                        onSubmitVerifiedPayment = { st, payId, ordId, amt, label, method, onDone ->
+                                            viewModel.submitVerifiedOnlinePayment(st, payId, ordId, amt, label, method, onDone)
+                                        },
+                                        modifier = Modifier.weight(1f).fillMaxWidth()
+                                    )
                                 }
-                            },
-                            modifier = contentMod
-                        )
-                        StudentTab.FEES -> StudentFeesTab(
-                            profile = profile,
-                            student = student,
-                            payments = payments,
-                            onlineLogs = onlinePaymentLogs,
-                            razorpayConfig = razorpayConfig,
-                            onSubmitVerifiedPayment = { st, payId, ordId, amt, label, method, onDone ->
-                                viewModel.submitVerifiedOnlinePayment(st, payId, ordId, amt, label, method, onDone)
-                            },
-                            modifier = contentMod
-                        )
-                        StudentTab.UPDATES -> StudentUpdatesAndProfileTab(
-                            subTab = updatesSubTab,
-                            onSubTabChange = { updatesSubTab = it },
-                            profile = profile,
-                            batches = batches,
-                            updates = myUpdates,
-                            personalAlerts = personalPushAlerts,
-                            profileBusy = profileBusy,
-                            onToggleAlerts = { enabled ->
-                                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                    !ExamNotificationHelper.hasNotificationPermission(context)
-                                ) {
-                                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else {
-                                    profileViewModel.toggleAlerts(enabled)
+                            }
+                            "UPDATES" -> {
+                                BackHandler { moreSubView = null }
+                                Column(modifier = contentMod) {
+                                    HubSubScreenBackBar(
+                                        title = if (updatesSubTab == 0) "Exam Updates & Alerts" else "Profile & Preferences",
+                                        parentLabel = "Back to More",
+                                        onBack = { moreSubView = null }
+                                    )
+                                    StudentUpdatesAndProfileTab(
+                                        subTab = updatesSubTab,
+                                        onSubTabChange = { updatesSubTab = it },
+                                        profile = profile,
+                                        batches = batches,
+                                        updates = myUpdates,
+                                        personalAlerts = personalPushAlerts,
+                                        profileBusy = profileBusy,
+                                        onToggleAlerts = { enabled ->
+                                            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                                !ExamNotificationHelper.hasNotificationPermission(context)
+                                            ) {
+                                                notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                            } else {
+                                                profileViewModel.toggleAlerts(enabled)
+                                            }
+                                        },
+                                        onSaveProfile = { name, sPhone, pPhone, pName, addr, board, grade, stream, branch, roll, batchId ->
+                                            profileViewModel.saveStudent(
+                                                name, sPhone, pPhone, pName, addr, board, grade, stream, branch, roll, batchId, isUpdate = true
+                                            )
+                                        },
+                                        onOpenAbout = { showAbout = true },
+                                        onSignOut = onSignOut,
+                                        modifier = Modifier.weight(1f).fillMaxWidth()
+                                    )
                                 }
-                            },
-                            onSaveProfile = { name, sPhone, pPhone, pName, addr, board, grade, stream, branch, roll, batchId ->
-                                profileViewModel.saveStudent(
-                                    name, sPhone, pPhone, pName, addr, board, grade, stream, branch, roll, batchId, isUpdate = true
-                                )
-                            },
-                            onOpenAbout = { showAbout = true },
-                            onSignOut = onSignOut,
-                            modifier = contentMod
-                        )
+                            }
+                            else -> StudentMoreHub(
+                                profile = profile,
+                                pendingFee = ((student?.totalAnnualFee ?: 0L) - (student?.paidFee ?: 0L)).coerceAtLeast(0L),
+                                unreadAlertsCount = unreadCount,
+                                onOpenFees = { moreSubView = "FEES" },
+                                onOpenUpdates = {
+                                    updatesSubTab = 0
+                                    unreadCount = 0
+                                    moreSubView = "UPDATES"
+                                },
+                                onOpenApplyLeave = {
+                                    featuresViewModel?.track(profile, "STUDENT_LEAVE", "Opened apply for leave")
+                                    showApplyLeave = true
+                                },
+                                onOpenProfile = {
+                                    updatesSubTab = 1
+                                    moreSubView = "UPDATES"
+                                },
+                                onOpenAbout = { showAbout = true },
+                                onSignOut = onSignOut,
+                                modifier = contentMod
+                            )
+                        }
                     }
                 }
             }
@@ -766,6 +1028,16 @@ fun StudentPortal(
     if (showAbout) {
         AboutAcademyDialog(onDismiss = { showAbout = false })
     }
+
+    if (academyPopups.isNotEmpty()) {
+        AcademyPopupHost(
+            popups = academyPopups,
+            role = UserRole.STUDENT,
+            userUid = profile.uid,
+            studentGrade = profile.gradeInt,
+            studentStreamRaw = student?.stream?.takeIf { it.isNotBlank() } ?: profile.stream
+        )
+    }
 }
 
 @Composable
@@ -792,6 +1064,13 @@ private fun StudentHomeTab(
     openQuizCount: Int,
     completedQuizCount: Int,
     onOpenLectureQuizzes: () -> Unit,
+    pendingPracticeCount: Int = 0,
+    openOnlineTestCount: Int = 0,
+    onOpenCheckedPapers: () -> Unit = {},
+    onOpenOnlineTests: () -> Unit = {},
+    onOpenPerformance: () -> Unit = {},
+    onOpenClassTimetable: () -> Unit = {},
+    onOpenApplyLeave: () -> Unit = {},
     showNotificationBanner: Boolean,
     onRequestNotifPermission: () -> Unit,
     onOpenNotifSettings: () -> Unit,
@@ -952,6 +1231,80 @@ private fun StudentHomeTab(
                         } else {
                             Icon(Icons.Rounded.ChevronRight, contentDescription = "Open quizzes", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    StudentQuickTile(
+                        title = "Checked Papers",
+                        subtitle = if (pendingPracticeCount > 0) "$pendingPracticeCount practice due" else "AI practice loop",
+                        icon = Icons.Rounded.FactCheck,
+                        badge = if (pendingPracticeCount > 0) "$pendingPracticeCount" else null,
+                        primaryStyle = false,
+                        onClick = onOpenCheckedPapers,
+                        modifier = Modifier.weight(1f).testTag("home_quick_checked_papers_tile")
+                    )
+                    StudentQuickTile(
+                        title = "Home Tests",
+                        subtitle = if (openOnlineTestCount > 0) "$openOnlineTestCount active now" else "Take tests remotely",
+                        icon = Icons.Rounded.LaptopChromebook,
+                        badge = if (openOnlineTestCount > 0) "$openOnlineTestCount" else null,
+                        primaryStyle = false,
+                        onClick = onOpenOnlineTests,
+                        modifier = Modifier.weight(1f).testTag("home_quick_online_tests_tile")
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    StudentQuickTile(
+                        title = "Performance",
+                        subtitle = "Charts & HW misses",
+                        icon = Icons.Rounded.AutoGraph,
+                        badge = null,
+                        primaryStyle = false,
+                        onClick = onOpenPerformance,
+                        modifier = Modifier.weight(1f).testTag("home_quick_performance_tile")
+                    )
+                    StudentQuickTile(
+                        title = "Class Timetable",
+                        subtitle = "View schedule",
+                        icon = Icons.Rounded.Schedule,
+                        badge = null,
+                        primaryStyle = false,
+                        onClick = onOpenClassTimetable,
+                        modifier = Modifier.weight(1f).testTag("home_quick_timetable_tile")
+                    )
+                }
+                AcademyCard(
+                    onClick = onOpenApplyLeave,
+                    modifier = Modifier.fillMaxWidth().testTag("home_apply_leave_card")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(AcademyTheme.semantic.infoContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.EventBusy,
+                                contentDescription = "Apply for Leave",
+                                tint = AcademyTheme.semantic.info,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Apply for Leave", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Request advance leave & track approval status",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = "Open apply for leave", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
