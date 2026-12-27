@@ -6,8 +6,14 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,7 +52,7 @@ import com.example.notifications.FcmTokenManager
 import androidx.compose.ui.graphics.Color
 import com.example.ui.components.AcademyGradientBackground
 import com.example.ui.components.ErrorNoticeCard
-import com.example.ui.components.LoadingCenter
+import com.example.ui.components.LiquidGlassSplashScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.OnboardingScreen
 import com.example.ui.screens.PendingApprovalScreen
@@ -230,14 +236,13 @@ private fun AuthenticatedAcademyShell(
         signOut(credentialManager = credentialManager, scope = scope)
     }
 
-    if (!isPrimaryAdmin && isCoAdminState == null) {
-        LoadingCenter(modifier = Modifier.fillMaxSize())
-        return
-    }
+    val isSessionLoading = (!isPrimaryAdmin && isCoAdminState == null) || profileState is UiState.Loading
 
-    when (val state = profileState) {
-        is UiState.Loading -> LoadingCenter(modifier = Modifier.fillMaxSize())
-        is UiState.Error -> {
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (!isSessionLoading) {
+            when (val state = profileState) {
+                is UiState.Loading -> Unit
+                is UiState.Error -> {
             Column(
                 modifier = Modifier.fillMaxSize().padding(24.dp),
                 verticalArrangement = Arrangement.Center,
@@ -398,6 +403,20 @@ private fun AuthenticatedAcademyShell(
                     onSignOut = performSignOut
                 )
             }
+        }
+        }
+        }
+
+        AnimatedVisibility(
+            visible = isSessionLoading,
+            exit = fadeOut(
+                animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
+            ) + scaleOut(
+                targetScale = 1.03f,
+                animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
+            )
+        ) {
+            LiquidGlassSplashScreen(label = "Loading your portal")
         }
     }
 }

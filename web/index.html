@@ -20,23 +20,38 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./styles.css?v=16" />
+  <link rel="stylesheet" href="./styles.css?v=17" />
 </head>
 <body>
-  <div id="app">
-    <div class="boot-screen">
-      <div class="boot-logo-wrap">
-        <img src="./icon-512.png" alt="Anadkat Academy" class="boot-logo" />
+  <div id="boot-overlay" class="liquid-splash" role="status" aria-label="Loading your portal">
+    <div class="splash-ambient" aria-hidden="true"></div>
+    <div class="splash-stack">
+      <div class="splash-crest-stage">
+        <svg class="splash-ring-svg" viewBox="0 0 136 136" aria-hidden="true">
+          <circle class="splash-ring-track" cx="68" cy="68" r="63" />
+          <circle class="splash-ring-glow" cx="68" cy="68" r="63" />
+          <circle class="splash-ring-arc" cx="68" cy="68" r="63" />
+        </svg>
+        <div class="splash-glass-orb">
+          <div class="splash-crest-inner">
+            <img src="./icon-512.png" alt="MIT Sir's Anadkat Academy" class="splash-crest-img" />
+          </div>
+        </div>
       </div>
-      <div class="boot-spinner"></div>
-      <p class="mono-label">SYNCING WORKSPACE…</p>
+      <div class="splash-wordmark">MIT SIR'S ANADKAT ACADEMY</div>
+      <div class="splash-pill">
+        <span class="splash-shimmer-track" aria-hidden="true"><span class="splash-shimmer-bar"></span></span>
+        <span class="splash-pill-label">Loading your portal</span>
+      </div>
     </div>
   </div>
+
+  <div id="app"></div>
 
   <div id="modal-root"></div>
   <div id="toast-root" aria-live="polite"></div>
 
-  <script type="module" src="./app.js?v=16"></script>
+  <script type="module" src="./app.js?v=17"></script>
   <script>
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {

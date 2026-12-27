@@ -489,15 +489,53 @@ function renderSidebarNav(navItems, activeTab) {
   }).join("");
 }
 
+let bootOverlayDismissed = false;
+function dismissBootOverlay() {
+  if (bootOverlayDismissed) return;
+  bootOverlayDismissed = true;
+  const overlay = document.getElementById("boot-overlay");
+  if (!overlay) return;
+  overlay.classList.add("is-exiting");
+  setTimeout(() => { try { overlay.remove(); } catch {} }, 320);
+}
+
+function renderLiquidSplashInline(label = "Loading your portal") {
+  return `
+    <div class="liquid-splash inline-splash" role="status" aria-label="${esc(label)}">
+      <div class="splash-ambient" aria-hidden="true"></div>
+      <div class="splash-stack">
+        <div class="splash-crest-stage">
+          <svg class="splash-ring-svg" viewBox="0 0 136 136" aria-hidden="true">
+            <circle class="splash-ring-track" cx="68" cy="68" r="63" />
+            <circle class="splash-ring-glow" cx="68" cy="68" r="63" />
+            <circle class="splash-ring-arc" cx="68" cy="68" r="63" />
+          </svg>
+          <div class="splash-glass-orb">
+            <div class="splash-crest-inner">
+              <img src="./icon-512.png" alt="MIT Sir's Anadkat Academy" class="splash-crest-img" />
+            </div>
+          </div>
+        </div>
+        <div class="splash-wordmark">MIT SIR'S ANADKAT ACADEMY</div>
+        <div class="splash-pill">
+          <span class="splash-shimmer-track" aria-hidden="true"><span class="splash-shimmer-bar"></span></span>
+          <span class="splash-pill-label">${esc(label)}</span>
+        </div>
+      </div>
+    </div>`;
+}
+
 function render() {
-  if (!isFirebaseConfigured()) { renderSetupScreen(); return; }
-  if (!state.user) { renderAuthScreen(); renderModal(); return; }
+  if (!isFirebaseConfigured()) { renderSetupScreen(); dismissBootOverlay(); return; }
+  if (!state.user) { renderAuthScreen(); renderModal(); dismissBootOverlay(); return; }
   if (state.loadingProfile) {
-    appEl.innerHTML = `<div class="boot-screen"><div class="boot-spinner"></div><p class="mono-label">LOADING PORTAL…</p></div>`;
+    if (!document.getElementById("boot-overlay")) {
+      appEl.innerHTML = renderLiquidSplashInline("Loading your portal");
+    }
     return;
   }
   if (!state.profile || !state.profile.profileComplete) {
-    renderOnboardingScreen(); renderModal(); return;
+    renderOnboardingScreen(); renderModal(); dismissBootOverlay(); return;
   }
   if (state.profile.role === "TEACHER" && !state.isMainAdmin && state.profile.roleStatus !== "APPROVED") {
     renderPendingFacultyScreen(state.profile.roleStatus === "REJECTED"); renderModal(); return;
@@ -3709,6 +3747,7 @@ if (!isFirebaseConfigured()) {
         startDataListeners(user);
       }
       render();
-    }, (err) => console.warn("Profile sub:", err?.message));
+      dismissBootOverlay();
+    }, (err) => { console.warn("Profile sub:", err?.message); dismissBootOverlay(); });
   });
 }

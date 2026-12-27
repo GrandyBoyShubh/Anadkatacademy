@@ -3,15 +3,23 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -50,7 +58,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,8 +75,12 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import com.example.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -789,8 +805,287 @@ fun EmptyStateView(
     }
 }
 
+/**
+ * Full-screen Liquid Glass opening splash shown while Firebase auth/session resolves.
+ * Strictly uses the 3-color brand palette: Deep Teal (#0C3540), Olive/Lime (#98B22D), White (#FFFFFF).
+ */
 @Composable
-fun LoadingCenter(modifier: Modifier = Modifier, label: String = "Syncing workspace...") {
+fun LiquidGlassSplashScreen(
+    modifier: Modifier = Modifier,
+    label: String = "Loading your portal"
+) {
+    val isDark = LocalThemeController.current.isDark
+    val deepTealTop = if (isDark) Color(0xFF072027) else Color(0xFF0B303A)
+    val deepTealMid = Color(0xFF0C3540)
+    val deepTealBottom = if (isDark) Color(0xFF05181E) else Color(0xFF08262E)
+    val oliveAccent = Color(0xFF98B22D)
+
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+
+    val crestScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.86f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 260f),
+        label = "splash_crest_scale"
+    )
+    val crestAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 450, easing = FastOutSlowInEasing),
+        label = "splash_crest_alpha"
+    )
+    val titleOffsetY by animateFloatAsState(
+        targetValue = if (entered) 0f else 12f,
+        animationSpec = tween(durationMillis = 450, delayMillis = 70, easing = FastOutSlowInEasing),
+        label = "splash_title_offset"
+    )
+    val titleAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 450, delayMillis = 70, easing = FastOutSlowInEasing),
+        label = "splash_title_alpha"
+    )
+
+    val infiniteTransition = rememberInfiniteTransition(label = "splash_loop")
+    val glowAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.12f,
+        targetValue = 0.18f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3000, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "splash_glow_alpha"
+    )
+    val arcAngle by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1350, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "splash_arc_angle"
+    )
+    val shimmerProgress by infiniteTransition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1600, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "splash_shimmer"
+    )
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(deepTealTop, deepTealMid, deepTealBottom)
+                )
+            )
+            .testTag("liquid_glass_splash"),
+        contentAlignment = Alignment.Center
+    ) {
+        // Breathing ambient Olive/Lime radial glow behind the center crest
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val radius = size.minDimension * 0.56f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        oliveAccent.copy(alpha = glowAlpha),
+                        oliveAccent.copy(alpha = glowAlpha * 0.35f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = radius
+                ),
+                radius = radius,
+                center = center
+            )
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 28.dp)
+        ) {
+            // Frosted Glass Crest + Sweeping Olive/Lime Arc
+            Box(
+                modifier = Modifier
+                    .size(134.dp)
+                    .graphicsLayer {
+                        scaleX = crestScale
+                        scaleY = crestScale
+                        alpha = crestAlpha
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                // Indeterminate glowing Olive/Lime rotating arc
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val strokePx = 2.6.dp.toPx()
+                    val glowPx = 7.dp.toPx()
+                    val inset = glowPx / 2f
+                    val arcSize = Size(size.width - glowPx, size.height - glowPx)
+                    // Subtle base track ring
+                    drawArc(
+                        color = Color.White.copy(alpha = 0.10f),
+                        startAngle = 0f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                    // Soft outer glow arc
+                    drawArc(
+                        color = oliveAccent.copy(alpha = 0.28f),
+                        startAngle = arcAngle,
+                        sweepAngle = 108f,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = glowPx, cap = StrokeCap.Round)
+                    )
+                    // Crisp bright sweeping arc
+                    drawArc(
+                        color = oliveAccent,
+                        startAngle = arcAngle,
+                        sweepAngle = 108f,
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = arcSize,
+                        style = Stroke(width = strokePx, cap = StrokeCap.Round)
+                    )
+                }
+
+                // Circular frosted liquid glass container with 1.dp translucent border
+                Box(
+                    modifier = Modifier
+                        .size(112.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.18f),
+                                    Color.White.copy(alpha = 0.06f)
+                                ),
+                                start = Offset(0f, 0f),
+                                end = Offset(220f, 220f)
+                            )
+                        )
+                        .border(
+                            width = 1.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.42f),
+                                    Color.White.copy(alpha = 0.12f),
+                                    oliveAccent.copy(alpha = 0.28f)
+                                )
+                            ),
+                            shape = CircleShape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(82.dp)
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.96f))
+                            .padding(8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_academy_mark),
+                            contentDescription = "MIT Sir's Anadkat Academy crest",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(26.dp))
+
+            // Brand wordmark with subtle upward slide & fade-in
+            Text(
+                text = "MIT SIR'S ANADKAT ACADEMY",
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.8.sp,
+                    fontSize = 13.5.sp
+                ),
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.graphicsLayer {
+                    translationY = titleOffsetY * density
+                    alpha = titleAlpha
+                }
+            )
+
+            Spacer(Modifier.height(16.dp))
+
+            // Compact frosted glass status pill with animated shimmer bar
+            Row(
+                modifier = Modifier
+                    .graphicsLayer {
+                        translationY = titleOffsetY * density
+                        alpha = titleAlpha
+                    }
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .border(
+                        width = 1.dp,
+                        color = Color.White.copy(alpha = 0.22f),
+                        shape = RoundedCornerShape(999.dp)
+                    )
+                    .padding(horizontal = 16.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .width(44.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                ) {
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.18f),
+                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+                    )
+                    val barW = size.width * 0.45f
+                    val startX = shimmerProgress * size.width - barW / 2f
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                oliveAccent,
+                                Color.White.copy(alpha = 0.9f),
+                                oliveAccent,
+                                Color.Transparent
+                            ),
+                            startX = startX,
+                            endX = startX + barW
+                        ),
+                        topLeft = Offset(startX, 0f),
+                        size = Size(barW, size.height),
+                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+                    )
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.4.sp
+                    ),
+                    color = Color.White.copy(alpha = 0.88f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun LoadingCenter(modifier: Modifier = Modifier, label: String = "Loading your portal") {
     Box(modifier = modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             CircularProgressIndicator(strokeWidth = 3.dp, color = AcademyTheme.semantic.goldAccent)
