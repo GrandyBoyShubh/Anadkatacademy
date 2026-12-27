@@ -670,3 +670,69 @@ object FeatureCodec {
         }.getOrDefault(emptyMap())
     }
 }
+
+// =============================================================================
+// 9. Fee Installment Plans & Scheduled Reminders
+// =============================================================================
+
+@Keep
+@IgnoreExtraProperties
+data class FeeInstallment(
+    @DocumentId val id: String = "",
+    val studentId: String = "",
+    val studentOwnerUid: String = "",
+    val studentName: String = "",
+    val branch: String = AcademyBranch.GGC.name,
+    val title: String = "",
+    val amountInr: Long = 0L,
+    val dueDate: String = "",
+    val status: String = "PENDING", // PENDING | PAID | OVERDUE
+    val reminderDaysBefore: Long = 3L,
+    val lastReminderSentAt: Timestamp? = null,
+    val paidReceiptNumber: String = "",
+    val createdByUid: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    val isPaid: Boolean get() = status == "PAID"
+
+    val isOverdueNow: Boolean
+        get() {
+            if (isPaid || dueDate.isBlank()) return false
+            return dueDate < AcademyFormat.todayIso()
+        }
+
+    val isDueSoon: Boolean
+        get() {
+            if (isPaid || isOverdueNow || dueDate.isBlank()) return false
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val dueMs = runCatching { fmt.parse(dueDate)?.time }.getOrNull() ?: return false
+            val diffDays = ((dueMs - System.currentTimeMillis()) / 86_400_000L)
+            return diffDays in 0..reminderDaysBefore.coerceIn(0L, 30L)
+        }
+}
+
+// =============================================================================
+// 10. One-Tap Parent Invite Codes
+// =============================================================================
+
+@Keep
+@IgnoreExtraProperties
+data class ParentInviteCode(
+    @DocumentId val id: String = "",
+    val code: String = "",
+    val studentId: String = "",
+    val studentOwnerUid: String = "",
+    val studentName: String = "",
+    val branch: String = AcademyBranch.GGC.name,
+    val used: Boolean = false,
+    val usedByUid: String = "",
+    val usedByEmail: String = "",
+    val createdByUid: String = "",
+    val expiresAt: Timestamp? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null
+) {
+    val isExpired: Boolean
+        get() = expiresAt != null && expiresAt.toDate().time < System.currentTimeMillis()
+}
+

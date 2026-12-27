@@ -1,4 +1,4 @@
-const CACHE_NAME = "anadkat-academy-pwa-v12";
+const CACHE_NAME = "anadkat-academy-pwa-v14";
 const SHELL_ASSETS = [
   "./",
   "./index.html",

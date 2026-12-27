@@ -1,12 +1,19 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.app.DatePickerDialog
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,9 +37,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
@@ -113,6 +123,8 @@ fun CheckedPapersScreen(
     var showRuleDialog by remember { mutableStateOf(false) }
     var pendingUploadPaper by remember { mutableStateOf<CheckedPaper?>(null) }
     var statusFilter by remember { mutableStateOf<PracticeStatus?>(null) }
+    var scannedPageUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
 
     LaunchedEffect(papers) {
         onCheckOverdue(papers)
@@ -127,6 +139,35 @@ fun CheckedPapersScreen(
         pendingUploadPaper = null
         if (uri != null && target != null) {
             practiceVm.submitAndVerifyPracticePdf(context, target, uri)
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { captured ->
+        val uri = pendingCameraUri
+        pendingCameraUri = null
+        if (captured && uri != null) {
+            if (scannedPageUris.size < 8) {
+                scannedPageUris = scannedPageUris + uri
+            } else {
+                Toast.makeText(context, "Maximum 8 pages per scan.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val launchCameraCapture = {
+        val (uri, _) = MediaFileHelper.createCameraImageUri(context)
+        pendingCameraUri = uri
+        cameraLauncher.launch(uri)
+    }
+
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) launchCameraCapture()
+        else Toast.makeText(context, "Camera permission is needed to scan notebook pages.", Toast.LENGTH_SHORT).show()
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(8)) { uris ->
+        if (uris.isNotEmpty()) {
+            scannedPageUris = (scannedPageUris + uris).distinct().take(8)
         }
     }
 
@@ -248,6 +289,32 @@ fun CheckedPapersScreen(
                     paper = detail,
                     isTeacherView = isTeacherView,
                     busy = aiState is PracticeAiState.Loading,
+                    scannedPageUris = scannedPageUris,
+                    onScanCamera = {
+                        if (scannedPageUris.size >= 8) {
+                            Toast.makeText(context, "Maximum 8 pages per scan.", Toast.LENGTH_SHORT).show()
+                        } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                            launchCameraCapture()
+                        } else {
+                            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
+                    onPickPhotos = {
+                        if (scannedPageUris.size >= 8) {
+                            Toast.makeText(context, "Maximum 8 pages per scan.", Toast.LENGTH_SHORT).show()
+                        } else {
+                            photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        }
+                    },
+                    onRemoveScanPage = { idx ->
+                        scannedPageUris = scannedPageUris.filterIndexed { i, _ -> i != idx }
+                    },
+                    onClearScanPages = { scannedPageUris = emptyList() },
+                    onSubmitScannedPages = {
+                        practiceVm.submitAndVerifyPracticeImages(context, detail, scannedPageUris) {
+                            scannedPageUris = emptyList()
+                        }
+                    },
                     onUploadPracticePdf = {
                         pendingUploadPaper = detail
                         pdfPicker.launch(arrayOf("application/pdf"))
@@ -396,6 +463,12 @@ private fun CheckedPaperDetailContent(
     paper: CheckedPaper,
     isTeacherView: Boolean,
     busy: Boolean,
+    scannedPageUris: List<Uri>,
+    onScanCamera: () -> Unit,
+    onPickPhotos: () -> Unit,
+    onRemoveScanPage: (Int) -> Unit,
+    onClearScanPages: () -> Unit,
+    onSubmitScannedPages: () -> Unit,
     onUploadPracticePdf: () -> Unit,
     onDownloadPdf: () -> Unit
 ) {
@@ -504,16 +577,96 @@ private fun CheckedPaperDetailContent(
                             }
                         }
 
+                        if (!isTeacherView && paper.practiceStatusEnum != PracticeStatus.COMPLETED) {
+                            if (scannedPageUris.isNotEmpty()) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "Scanned Pages (${scannedPageUris.size}/8)",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            TextButton(onClick = onClearScanPages, enabled = !busy) { Text("Clear") }
+                                        }
+                                        Row(
+                                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            scannedPageUris.forEachIndexed { idx, _ ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = MaterialTheme.colorScheme.surface,
+                                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        modifier = Modifier.padding(start = 10.dp)
+                                                    ) {
+                                                        Text("Page ${idx + 1}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                                        IconButton(
+                                                            onClick = { onRemoveScanPage(idx) },
+                                                            enabled = !busy
+                                                        ) {
+                                                            Icon(Icons.Rounded.Close, contentDescription = "Remove page ${idx + 1}", modifier = Modifier.size(16.dp))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Button(
+                                            onClick = onSubmitScannedPages,
+                                            enabled = !busy,
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("submit_scanned_practice_btn")
+                                        ) {
+                                            Icon(Icons.Rounded.AutoAwesome, null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Build PDF & Verify with AI (${scannedPageUris.size})")
+                                        }
+                                    }
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(
+                                    onClick = onScanCamera,
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("scan_practice_camera_btn")
+                                ) {
+                                    Icon(Icons.Rounded.CameraAlt, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Scan Page", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                OutlinedButton(
+                                    onClick = onPickPhotos,
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("pick_practice_photos_btn")
+                                ) {
+                                    Icon(Icons.Rounded.PhotoLibrary, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Photos", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             if (!isTeacherView && paper.practiceStatusEnum != PracticeStatus.COMPLETED) {
-                                Button(
+                                OutlinedButton(
                                     onClick = onUploadPracticePdf,
                                     enabled = !busy,
                                     modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("upload_practice_pdf_btn")
                                 ) {
                                     Icon(Icons.Rounded.UploadFile, null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(if (paper.hasUploadedPdf) "Re-upload PDF" else "Upload Solved PDF")
+                                    Text(if (paper.hasUploadedPdf) "Re-upload PDF" else "Upload PDF", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                             if (paper.hasUploadedPdf) {

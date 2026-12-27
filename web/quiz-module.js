@@ -381,8 +381,8 @@ export function renderQuizEditorModal(state) {
     : [{ id: "q1", text: "", marks: 1, options: ["", "", "", ""], correctIndex: 0 }];
 
   return `
-    <div class="modal-backdrop" data-act="close-modal">
-      <div class="modal-card modal-wide" onclick="event.stopPropagation()">
+    <div class="modal-backdrop">
+      <div class="modal-card modal-wide" role="dialog" aria-modal="true">
         <div class="modal-head">
           <h3>Create Lecture Quiz</h3>
           <button class="icon-btn" data-act="close-modal" aria-label="Close">${svgIcon("x", 18)}</button>
@@ -463,8 +463,8 @@ export function renderQuizResultsModal(state, quizId) {
   const list = (state.quizAttempts || []).filter((a) => a.quizId === quizId)
     .sort((a, b) => tsMillis(b.submittedAt || b.startedAt) - tsMillis(a.submittedAt || a.startedAt));
   return `
-    <div class="modal-backdrop" data-act="close-modal">
-      <div class="modal-card modal-wide" onclick="event.stopPropagation()">
+    <div class="modal-backdrop">
+      <div class="modal-card modal-wide" role="dialog" aria-modal="true">
         <div class="modal-head">
           <h3>${esc(quiz.title)} — Results</h3>
           <button class="icon-btn" data-act="close-modal" aria-label="Close">${svgIcon("x", 18)}</button>

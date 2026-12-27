@@ -245,6 +245,8 @@ fun StudentPortal(
         ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
     val academyPopups by (featuresViewModel?.popups
         ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
+    val feeInstallments by (featuresViewModel?.feeInstallments
+        ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
     val featuresBusy by (featuresViewModel?.busy
         ?: kotlinx.coroutines.flow.MutableStateFlow(false)).collectAsStateWithLifecycle()
     val featuresFeedback by (featuresViewModel?.feedback
@@ -924,6 +926,7 @@ fun StudentPortal(
                                         profile = profile,
                                         student = student,
                                         payments = payments,
+                                        installments = feeInstallments,
                                         onlineLogs = onlinePaymentLogs,
                                         razorpayConfig = razorpayConfig,
                                         onSubmitVerifiedPayment = { st, payId, ordId, amt, label, method, onDone ->
@@ -2074,6 +2077,7 @@ private fun StudentFeesTab(
     profile: UserProfile,
     student: StudentRecord?,
     payments: List<FeePayment>,
+    installments: List<com.example.data.FeeInstallment> = emptyList(),
     onlineLogs: List<com.example.data.OnlinePaymentLog>,
     razorpayConfig: com.example.util.RazorpayPublicConfig,
     onSubmitVerifiedPayment: (
@@ -2350,6 +2354,51 @@ private fun StudentFeesTab(
                                 color = AcademyTheme.semantic.warning,
                                 containerColor = AcademyTheme.semantic.warningContainer
                             )
+                        }
+                    }
+                }
+            }
+        }
+        if (installments.isNotEmpty()) {
+            item {
+                Text("Installment Schedule", style = MaterialTheme.typography.titleMedium)
+            }
+            items(installments, key = { it.id }) { inst ->
+                val pillColor = when {
+                    inst.isPaid -> AcademyTheme.semantic.success
+                    inst.isOverdueNow -> AcademyTheme.semantic.danger
+                    inst.isDueSoon -> AcademyTheme.semantic.warning
+                    else -> AcademyTheme.semantic.info
+                }
+                val pillBg = when {
+                    inst.isPaid -> AcademyTheme.semantic.successContainer
+                    inst.isOverdueNow -> AcademyTheme.semantic.dangerContainer
+                    inst.isDueSoon -> AcademyTheme.semantic.warningContainer
+                    else -> AcademyTheme.semantic.infoContainer
+                }
+                val pillText = when {
+                    inst.isPaid -> "Paid"
+                    inst.isOverdueNow -> "Overdue"
+                    inst.isDueSoon -> "Due Soon"
+                    else -> "Upcoming"
+                }
+                AcademyCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(inst.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                "Due ${AcademyFormat.formatDisplayDate(inst.dueDate)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(AcademyFormat.formatInr(inst.amountInr), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            StatusPill(pillText, pillColor, pillBg)
                         }
                     }
                 }

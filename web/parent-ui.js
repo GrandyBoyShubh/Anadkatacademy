@@ -1,6 +1,7 @@
 import {
   esc, branchLabel, batchDisplayLabel, formatInr, formatDisplayDate,
-  formatTimestamp, attendancePercent, renderDonutSvg, tsMillis
+  formatTimestamp, attendancePercent, renderDonutSvg, tsMillis,
+  installmentStatusInfo
 } from "./data.js";
 import {
   renderTimetableScreen, renderPerformanceScreen, renderCheckedPapersScreen,
@@ -32,6 +33,13 @@ export function renderParentAwaitingLink(state) {
         <div class="hero-title">Awaiting Admin Link</div>
         <div class="hero-subtitle">Your Parent account is approved. An academy admin will link your child's student profile shortly.</div>
       </div>
+
+      <form class="card col" id="form-redeem-invite">
+        <div class="row" style="gap:8px;align-items:center">${svgIcon("key", 18)}<strong style="font-size:15px">Instant Link with Invite Code</strong></div>
+        <span class="subtle">Have a 6-character code from the academy? Enter it below to link your child immediately.</span>
+        <input class="input" name="inviteCode" required minlength="6" maxlength="10" placeholder="e.g. AK7X9M" style="text-transform:uppercase;letter-spacing:2px;font-family:var(--font-mono)" />
+        <button type="submit" class="btn btn-volt">${svgIcon("key", 15)} Link Child Instantly</button>
+      </form>
 
       <div class="card col">
         <strong style="font-size:15px">Share With Academy Office</strong>
@@ -267,6 +275,22 @@ export function renderParentView(state) {
         <div class="card"><div class="kpi-label">Paid</div><div class="kpi-value" style="color:var(--success)">${esc(formatInr(child.paidFee || 0))}</div></div>
         <div class="card"><div class="kpi-label">Balance</div><div class="kpi-value" style="color:${pendingFee > 0 ? "var(--warning)" : "var(--success)"}">${esc(formatInr(pendingFee))}</div></div>
       </div>
+      ${(state.feeInstallments || []).length > 0 ? `
+        ${pHubHeader(`Installment Schedule (${state.feeInstallments.length})`)}
+        <div class="col">${[...state.feeInstallments].sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate))).map((inst) => {
+          const info = installmentStatusInfo(inst);
+          return `
+            <div class="card row-between wrap">
+              <div class="col">
+                <strong>${esc(inst.title)}</strong>
+                <span class="subtle">Due ${esc(formatDisplayDate(inst.dueDate))}</span>
+              </div>
+              <div class="row">
+                <strong>${esc(formatInr(inst.amountInr))}</strong>
+                <span class="pill ${info.cls}">${esc(info.label)}</span>
+              </div>
+            </div>`;
+        }).join("")}</div>` : ""}
       ${pHubHeader("Paid Installments & Receipts")}
       ${payments.length === 0
         ? `<div class="card subtle">No fee receipts recorded yet.</div>`
@@ -310,6 +334,11 @@ export function renderParentView(state) {
       ${pHubRow({ icon: svgIcon("calendarX", 18), title: "Child Leave Requests", subText: `${(state.leaveRequests || []).length} request(s)`, attrs: `data-act="parent-sub" data-val="LEAVE"` })}
       ${pHubRow({ icon: svgIcon("bell", 18), title: "Alerts & Announcements", subText: `${absentAlerts.length} absent alert(s) • ${childUpdates.length} notice(s)`, attrs: `data-act="parent-sub" data-val="ALERTS"` })}
     </div>
+    ${pHubHeader("Link Another Child")}
+    <form class="card row wrap" id="form-redeem-invite" style="gap:8px">
+      <input class="input flex-1" name="inviteCode" required minlength="6" maxlength="10" placeholder="6-char invite code" style="text-transform:uppercase;letter-spacing:1.5px;font-family:var(--font-mono)" />
+      <button type="submit" class="btn btn-volt btn-sm">${svgIcon("key", 14)} Link</button>
+    </form>
     ${pHubHeader("Preferences & Account")}
     <div class="hub-list">
       ${pHubRow({ icon: svgIcon(state.dark ? "sun" : "moon", 18), title: state.dark ? "Switch to Light Mode" : "Switch to Dark Mode", subText: state.dark ? "Dark Glass theme active" : "Light Glass theme active", attrs: `data-act="toggle-theme"` })}

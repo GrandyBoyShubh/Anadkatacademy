@@ -5,7 +5,7 @@ import {
   streamsForGrade, esc, branchLabel, streamLabel, batchDisplayLabel,
   formatInr, formatDisplayDate, formatTimestamp, formatCountdown,
   attendancePercent, todayIso, driveDirectStreamUrl, drivePreviewUrl,
-  extractDriveFileId
+  extractDriveFileId, installmentStatusInfo, tsMillis
 } from "./data.js";
 import { svgIcon } from "./icons.js";
 
@@ -40,7 +40,7 @@ function renderMultiStreamPicker(idPrefix, grade) {
 
 function modalShell(title, innerHtml, wide = false) {
   return `
-    <div class="modal-backdrop" data-act="close-modal">
+    <div class="modal-backdrop">
       <div class="modal-card" ${wide ? 'style="max-width:680px"' : ""} role="dialog" aria-modal="true">
         <div class="row-between">
           <h3 style="font-size:18px">${esc(title)}</h3>
@@ -605,9 +605,11 @@ export function renderAddStudentModal(state) {
   `);
 }
 
-export function renderStudentDetailModal(stu, payments) {
+export function renderStudentDetailModal(stu, payments, installments = [], inviteCodes = []) {
   const due = Math.max(0, (Number(stu.totalAnnualFee) || 0) - (Number(stu.paidFee) || 0));
   const stuPayments = payments.filter((p) => p.studentId === stu.id);
+  const stuInstallments = (installments || []).filter((i) => i.studentId === stu.id).sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
+  const activeCode = (inviteCodes || []).find((c) => c.studentId === stu.id && !c.used && (!c.expiresAt || tsMillis(c.expiresAt) > Date.now()));
   return modalShell(stu.fullName, `
     <div class="card col" style="background:var(--surface-muted)">
       <div class="row-between wrap">
@@ -659,7 +661,62 @@ export function renderStudentDetailModal(stu, payments) {
         <button class="btn btn-outline btn-sm" type="submit">${stu.parentOwnerUid ? "Update Link" : "Link Parent"}</button>
         ${stu.parentOwnerUid ? `<button class="btn btn-danger btn-sm" type="button" data-act="unlink-parent" data-id="${esc(stu.id)}">Unlink</button>` : ""}
       </div>
+      <div class="row-between wrap" style="margin-top:6px;padding-top:8px;border-top:1px solid var(--border)">
+        <div class="col">
+          <span class="mono-label muted">${svgIcon("key", 13)} ONE-TAP PARENT INVITE CODE</span>
+          ${activeCode ? `<strong style="font-family:var(--font-mono);font-size:20px;letter-spacing:2px;color:var(--accent)">${esc(activeCode.code)}</strong><span class="subtle">Valid for 7 days — parent enters this code to link immediately.</span>` : `<span class="subtle">Generate a 6-character code so the parent links in one tap.</span>`}
+        </div>
+        <div class="row wrap">
+          ${activeCode ? `<button class="btn btn-outline btn-xs" type="button" data-act="copy-text" data-val="${esc(activeCode.code)}">${svgIcon("copy", 13)} Copy</button>` : ""}
+          ${activeCode ? `<button class="btn btn-outline btn-xs" type="button" data-act="share-invite-code" data-code="${esc(activeCode.code)}" data-name="${esc(stu.fullName)}">${svgIcon("share", 13)} Share</button>` : ""}
+          <button class="btn btn-volt btn-xs" type="button" data-act="generate-parent-code" data-id="${esc(stu.id)}">${svgIcon("key", 13)} ${activeCode ? "New Code" : "Generate Code"}</button>
+        </div>
+      </div>
     </form>
+
+    <div class="card col">
+      <div class="row-between wrap">
+        <span class="mono-label muted">INSTALLMENT PLAN & SCHEDULED REMINDERS</span>
+        <span class="subtle">${stuInstallments.length} scheduled</span>
+      </div>
+      ${stuInstallments.length ? stuInstallments.map((inst) => {
+        const info = installmentStatusInfo(inst);
+        return `
+          <div class="row-between wrap" style="padding:6px 0;border-bottom:1px solid var(--border)">
+            <div class="col">
+              <strong>${esc(inst.title)} • ${esc(formatInr(inst.amountInr))}</strong>
+              <span class="subtle">Due ${esc(formatDisplayDate(inst.dueDate))}</span>
+            </div>
+            <div class="row wrap">
+              <span class="pill ${info.cls}">${esc(info.label)}</span>
+              ${inst.status !== "PAID" ? `<button class="btn btn-outline btn-xs" type="button" data-act="remind-installment" data-id="${esc(inst.id)}">Remind</button>` : ""}
+              ${inst.status !== "PAID" ? `<button class="btn btn-xs" type="button" data-act="mark-installment-paid" data-id="${esc(inst.id)}">Paid</button>` : ""}
+              <button class="btn btn-outline btn-xs" type="button" style="color:var(--danger)" data-act="delete-installment" data-id="${esc(inst.id)}" aria-label="Delete installment">${svgIcon("trash", 13)}</button>
+            </div>
+          </div>`;
+      }).join("") : `<span class="subtle">No installment schedule yet.</span>`}
+      ${due > 0 ? `
+        <form class="col" id="form-create-installment-plan" style="margin-top:6px">
+          <input type="hidden" name="studentId" value="${esc(stu.id)}" />
+          <div class="grid-2">
+            <select class="select" name="count">
+              <option value="2">2 Equal Installments</option>
+              <option value="3" selected>3 Equal Installments</option>
+              <option value="4">4 Equal Installments</option>
+              <option value="6">6 Equal Installments</option>
+            </select>
+            <select class="select" name="intervalDays">
+              <option value="30" selected>Monthly (30 days)</option>
+              <option value="90">Quarterly (90 days)</option>
+            </select>
+          </div>
+          <div class="grid-2">
+            <input class="input" type="date" name="firstDueDate" required value="${todayIso()}" />
+            <input class="input" type="number" name="reminderDaysBefore" min="0" max="30" value="3" placeholder="Remind days before" />
+          </div>
+          <button class="btn btn-outline btn-sm" type="submit">Split ${esc(formatInr(due))} into Installments</button>
+        </form>` : ""}
+    </div>
 
     ${stuPayments.length > 0 ? `
       <div class="mono-label muted">RECEIPTS (${stuPayments.length})</div>
@@ -842,19 +899,22 @@ export function renderAbsentAlertsSummaryModal(alerts = []) {
 
 export function renderUploadPracticePdfModal(paper) {
   if (!paper) return "";
-  return modalShell("Upload Solved Practice PDF", `
+  return modalShell("Upload Solved Practice (PDF or Camera Scan)", `
     <div class="card col" style="background:var(--surface-muted)">
       <strong>${esc(paper.testTitle || "Checked Paper")}</strong>
       <span class="subtle">${esc(paper.subject || "")}${paper.practiceDeadlineAt ? ` • Due ${esc(formatTimestamp(paper.practiceDeadlineAt))}` : ""}</span>
     </div>
     <div class="notice">
-      Automatic AI PDF checking runs on the Android app. Uploaded PDFs from iOS Web are saved securely to the database for teacher/AI verification.
+      Automatic AI verification runs on the Android app. Scanned notebook photos or PDFs uploaded from Web are compiled into a single PDF and saved securely for verification.
     </div>
     <form class="col-lg" id="form-upload-practice">
       <input type="hidden" name="paperId" value="${esc(paper.id)}" />
-      <label class="field-label">Select Solved PDF (max 2.8 MB)</label>
-      <input class="input" type="file" name="practicePdf" accept=".pdf,application/pdf" required />
-      <button class="btn btn-volt btn-full" type="submit">Upload Practice PDF</button>
+      <label class="field-label">${svgIcon("camera", 15)} Scan Notebook Pages (up to 8 photos — auto-converts to PDF)</label>
+      <input class="input" type="file" name="scanPhotos" accept="image/*" capture="environment" multiple />
+      <div class="subtle" style="text-align:center;font-size:12px">— OR —</div>
+      <label class="field-label">${svgIcon("fileText", 15)} Select Solved PDF (max 2.8 MB)</label>
+      <input class="input" type="file" name="practicePdf" accept=".pdf,application/pdf" />
+      <button class="btn btn-volt btn-full" type="submit">Upload & Save Practice Work</button>
     </form>
   `);
 }

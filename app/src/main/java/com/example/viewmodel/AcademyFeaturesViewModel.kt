@@ -11,12 +11,14 @@ import com.example.data.AdminInboxSeverity
 import com.example.data.CheckedPaper
 import com.example.data.DayOfWeekSlot
 import com.example.data.FeatureRepository
+import com.example.data.FeeInstallment
 import com.example.data.LeaveCategory
 import com.example.data.LeaveRequest
 import com.example.data.LeaveStatus
 import com.example.data.OnlineTest
 import com.example.data.OnlineTestQuestion
 import com.example.data.OnlineTestSubmission
+import com.example.data.ParentInviteCode
 import com.example.data.PopupAudience
 import com.example.data.PopupFrequency
 import com.example.data.PopupKind
@@ -101,6 +103,20 @@ class AcademyFeaturesViewModel(
             MutableStateFlow<List<UsageLogEntry>>(emptyList()).asStateFlow()
         }
 
+    val feeInstallments: StateFlow<List<FeeInstallment>> =
+        (if (isTeacher) featureRepo.observeAllFeeInstallments() else featureRepo.observeOwnFeeInstallments(uid))
+            .catch { emit(emptyList()) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    val parentInviteCodes: StateFlow<List<ParentInviteCode>> =
+        if (isTeacher) {
+            featureRepo.observeParentInviteCodes()
+                .catch { emit(emptyList()) }
+                .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+        } else {
+            MutableStateFlow<List<ParentInviteCode>>(emptyList()).asStateFlow()
+        }
+
     private val _busy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
@@ -117,11 +133,25 @@ class AcademyFeaturesViewModel(
         }
     }
 
+    private val autoFlagAttemptedIds = mutableSetOf<String>()
+
+    init {
+        viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(60_000L)
+                val list = checkedPapers.value
+                if (list.isNotEmpty()) checkAndAlertOverduePractice(list)
+            }
+        }
+    }
+
     fun checkAndAlertOverduePractice(papers: List<CheckedPaper>) {
         viewModelScope.launch {
-            papers.filter { it.overdueNow && !it.deadlineAlertSent }.forEach { overduePaper ->
-                runCatching { featureRepo.flagMissedPracticeDeadline(overduePaper) }
-            }
+            papers.filter { it.overdueNow && !it.deadlineAlertSent && autoFlagAttemptedIds.add(it.id) }
+                .forEach { overduePaper ->
+                    featureRepo.flagMissedPracticeDeadline(overduePaper)
+                        .onFailure { autoFlagAttemptedIds.remove(overduePaper.id) }
+                }
         }
     }
 
@@ -297,6 +327,69 @@ class AcademyFeaturesViewModel(
 
     fun deletePopup(popupId: String) = runAction("Popup deleted.") {
         featureRepo.deletePopup(popupId)
+    }
+
+    fun createInstallmentPlan(
+        student: StudentRecord,
+        count: Int,
+        firstDueDate: String,
+        intervalDays: Int = 30,
+        reminderDaysBefore: Long = 3L,
+        onDone: () -> Unit = {}
+    ) = runAction("Installment schedule created!", onDone) {
+        featureRepo.createInstallmentPlan(student, count, firstDueDate, intervalDays, reminderDaysBefore)
+    }
+
+    fun markInstallmentPaid(installment: FeeInstallment, receiptNumber: String = "") =
+        runAction("Installment marked paid.") {
+            featureRepo.markInstallmentPaid(installment, receiptNumber)
+        }
+
+    fun deleteFeeInstallment(installmentId: String) = runAction("Installment removed.") {
+        featureRepo.deleteFeeInstallment(installmentId)
+    }
+
+    fun sendInstallmentReminder(installment: FeeInstallment, senderName: String, parentOwnerUid: String = "") =
+        runAction("Fee reminder sent!") {
+            featureRepo.sendInstallmentReminder(installment, senderName, parentOwnerUid)
+        }
+
+    fun sendBulkDueReminders(
+        installments: List<FeeInstallment>,
+        students: List<StudentRecord>,
+        senderName: String
+    ) {
+        val targets = installments.filter { it.isOverdueNow || it.isDueSoon }
+        if (targets.isEmpty()) {
+            _feedback.value = "No overdue or due-soon installments right now."
+            return
+        }
+        viewModelScope.launch {
+            _busy.value = true
+            var sent = 0
+            targets.forEach { inst ->
+                val parentUid = students.firstOrNull { it.id == inst.studentId }?.parentOwnerUid.orEmpty()
+                featureRepo.sendInstallmentReminder(inst, senderName, parentUid)
+                    .onSuccess { sent++ }
+            }
+            _busy.value = false
+            _feedback.value = "Sent $sent scheduled fee reminder(s)!"
+        }
+    }
+
+    fun generateParentInviteCode(student: StudentRecord, onCodeReady: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            _busy.value = true
+            featureRepo.generateParentInviteCode(student)
+                .onSuccess { code ->
+                    _feedback.value = "Parent invite code generated: $code (valid 7 days)"
+                    onCodeReady(code)
+                }
+                .onFailure { err ->
+                    _feedback.value = extractFirestoreErrorMessage(err, "Could not generate invite code.")
+                }
+            _busy.value = false
+        }
     }
 
     private fun runAction(

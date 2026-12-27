@@ -241,6 +241,35 @@ class PracticeLoopViewModel(
     }
 
     /**
+     * Compiles 1-8 camera/gallery page photos into a compressed PDF and runs the exact AI verification pipeline.
+     */
+    fun submitAndVerifyPracticeImages(
+        context: Context,
+        paper: CheckedPaper,
+        imageUris: List<Uri>,
+        onClearDraft: () -> Unit = {}
+    ) {
+        if (imageUris.isEmpty()) {
+            _state.value = PracticeAiState.Error("Add at least 1 scanned page first.")
+            return
+        }
+        viewModelScope.launch {
+            _state.value = PracticeAiState.Loading("Compiling ${imageUris.size} scanned page(s) into a PDF…")
+            val pdfResult = MediaFileHelper.createPdfFromImageUris(
+                context = context,
+                imageUris = imageUris,
+                baseName = "practice_${paper.subject.take(20)}"
+            )
+            pdfResult.onSuccess { (pdfUri, _) ->
+                onClearDraft()
+                submitAndVerifyPracticePdf(context, paper, pdfUri)
+            }.onFailure { err ->
+                _state.value = PracticeAiState.Error(err.localizedMessage ?: "Could not create PDF from scanned pages.")
+            }
+        }
+    }
+
+    /**
      * Reads the student's uploaded PDF, verifies every assigned practice question via Firebase AI Logic,
      * and only marks COMPLETED + notifies Admin Inbox if the AI confirms work is accurate.
      */

@@ -276,6 +276,10 @@ fun TeacherPortal(
         ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
     val usageLogs by (featuresViewModel?.usageLogs
         ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
+    val feeInstallments by (featuresViewModel?.feeInstallments
+        ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
+    val parentInviteCodes by (featuresViewModel?.parentInviteCodes
+        ?: kotlinx.coroutines.flow.MutableStateFlow(emptyList())).collectAsStateWithLifecycle()
     val featuresBusy by (featuresViewModel?.busy
         ?: kotlinx.coroutines.flow.MutableStateFlow(false)).collectAsStateWithLifecycle()
     val featuresFeedback by (featuresViewModel?.feedback
@@ -1173,26 +1177,64 @@ fun TeacherPortal(
                         }
 
                         TeacherTab.FINANCE -> if (isMainAdmin) {
-                            AdminStudentDirectoryTab(
-                                students = students,
-                                busy = busy,
-                                onSelectStudent = { selectedStudent = it },
-                                onAddStudent = { showAddStudent = true },
-                                onRemindPendingFees = { pendingList ->
-                                    viewModel.sendBulkFeeReminders(pendingList, profile.displayName)
-                                },
-                                razorpayConfigured = razorpayAdminConfig.isConfigured,
-                                razorpayMode = razorpayPublicConfig.mode,
-                                pendingOnlinePayments = onlinePaymentLogs.filter { it.isPending },
-                                onOpenRazorpaySetup = { showRazorpaySetup = true },
-                                onVerifyOnlinePayment = { log, st ->
-                                    viewModel.verifyAndConfirmOnlinePayment(log, st, razorpayAdminConfig)
-                                },
-                                onDeclineOnlinePayment = { log ->
-                                    viewModel.declineOnlinePayment(log)
-                                },
-                                modifier = contentMod
-                            )
+                            val dueInsts = feeInstallments.filter { it.isOverdueNow || it.isDueSoon }
+                            Column(modifier = contentMod) {
+                                if (dueInsts.isNotEmpty() && featuresViewModel != null) {
+                                    AcademyCard(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    "${dueInsts.size} Scheduled Installment Alert${if (dueInsts.size == 1) "" else "s"}",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    "${dueInsts.count { it.isOverdueNow }} overdue • ${dueInsts.count { it.isDueSoon }} due soon",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Button(
+                                                onClick = {
+                                                    featuresViewModel.sendBulkDueReminders(feeInstallments, students, profile.displayName)
+                                                },
+                                                enabled = !featuresBusy,
+                                                modifier = Modifier.heightIn(min = 48.dp).testTag("send_scheduled_fee_reminders_btn")
+                                            ) {
+                                                Text("Send All")
+                                            }
+                                        }
+                                    }
+                                }
+                                AdminStudentDirectoryTab(
+                                    students = students,
+                                    busy = busy,
+                                    onSelectStudent = { selectedStudent = it },
+                                    onAddStudent = { showAddStudent = true },
+                                    onRemindPendingFees = { pendingList ->
+                                        viewModel.sendBulkFeeReminders(pendingList, profile.displayName)
+                                    },
+                                    razorpayConfigured = razorpayAdminConfig.isConfigured,
+                                    razorpayMode = razorpayPublicConfig.mode,
+                                    pendingOnlinePayments = onlinePaymentLogs.filter { it.isPending },
+                                    onOpenRazorpaySetup = { showRazorpaySetup = true },
+                                    onVerifyOnlinePayment = { log, st ->
+                                        viewModel.verifyAndConfirmOnlinePayment(log, st, razorpayAdminConfig)
+                                    },
+                                    onDeclineOnlinePayment = { log ->
+                                        viewModel.declineOnlinePayment(log)
+                                    },
+                                    modifier = Modifier.weight(1f).fillMaxWidth()
+                                )
+                            }
                         }
 
                         TeacherTab.INBOX -> if (featuresViewModel != null) {
@@ -1530,6 +1572,27 @@ fun TeacherPortal(
             },
             onRecordPayment = { amt, mode, label, notes ->
                 viewModel.recordPayment(liveSelectedStudent, amt, mode, label, notes) { }
+            },
+            installments = feeInstallments.filter { it.studentId == liveSelectedStudent.id },
+            activeInviteCode = parentInviteCodes.firstOrNull {
+                it.studentId == liveSelectedStudent.id && !it.used && !it.isExpired
+            },
+            onGenerateParentCode = featuresViewModel?.let { fvm ->
+                { fvm.generateParentInviteCode(liveSelectedStudent) }
+            },
+            onCreateInstallmentPlan = featuresViewModel?.let { fvm ->
+                { count, firstDue, interval, remindDays ->
+                    fvm.createInstallmentPlan(liveSelectedStudent, count, firstDue, interval, remindDays)
+                }
+            },
+            onMarkInstallmentPaid = featuresViewModel?.let { fvm ->
+                { inst -> fvm.markInstallmentPaid(inst) }
+            },
+            onSendInstallmentReminder = featuresViewModel?.let { fvm ->
+                { inst -> fvm.sendInstallmentReminder(inst, profile.displayName, liveSelectedStudent.parentOwnerUid) }
+            },
+            onDeleteInstallment = featuresViewModel?.let { fvm ->
+                { id -> fvm.deleteFeeInstallment(id) }
             }
         )
     }

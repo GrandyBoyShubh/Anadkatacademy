@@ -23,7 +23,8 @@ import {
   buildTextSolutionPdf, downloadCsv, parseCsvLine, printReportHtml,
   printFeeReceiptHtml, printQuestionPaperHtml, browserNotify,
   generateBridgeSecret, isValidAppsScriptUrl, postToBridge,
-  extractDriveFileId, uploadVideoToDriveBridge, loadRazorpayCheckoutScript, tsMillis
+  extractDriveFileId, uploadVideoToDriveBridge, loadRazorpayCheckoutScript, tsMillis,
+  generateInviteCode6, installmentStatusInfo, buildPdfChunksFromImages
 } from "./data.js";
 import { renderStudentView, studentDockItems } from "./student-ui.js";
 import { renderTeacherView, teacherDockItems } from "./teacher-ui.js";
@@ -167,6 +168,8 @@ const state = {
   ttBranchFilter: "ALL",
   leaveFilter: "ALL",
   usageLogs: [],
+  feeInstallments: [],
+  parentInviteCodes: [],
   modal: null,
   modalPayload: null
 };
@@ -176,9 +179,24 @@ let db = null;
 let unsubs = [];
 let parentChildUnsubs = [];
 let onlineTestTimer = null;
+let autoFlagTimer = null;
+let autoFlagAttemptedIds = new Set();
 let profileUnsub = null;
 let doubtsSeeded = false;
 let lastDoubtStates = new Map();
+let lastRenderedModal = null;
+
+function renderModalIfIdle() {
+  const active = document.activeElement;
+  const editingModalField =
+    state.modal &&
+    state.modal === lastRenderedModal &&
+    active &&
+    modalRoot.contains(active) &&
+    /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+  if (editingModalField) return;
+  renderModal();
+}
 
 function clearParentChildSubs() {
   parentChildUnsubs.forEach((fn) => { try { fn(); } catch (_) {} });
@@ -212,6 +230,8 @@ function clearSubs() {
   unsubs = [];
   clearParentChildSubs();
   clearOnlineTestTimer();
+  if (autoFlagTimer) { clearInterval(autoFlagTimer); autoFlagTimer = null; }
+  autoFlagAttemptedIds = new Set();
   doubtsSeeded = false;
   lastDoubtStates = new Map();
 }
@@ -561,11 +581,12 @@ function render() {
         <nav class="floating-dock" aria-label="Bottom Navigation">${dockHtml}</nav>
       </div>
     </div>${popupOverlayHtml}`;
-  renderModal();
+  renderModalIfIdle();
 }
 
 function renderModal() {
   const m = state.modal;
+  lastRenderedModal = m;
   if (!m) { modalRoot.innerHTML = ""; return; }
   const p = state.modalPayload;
   const driveConfigured = Boolean(state.driveBridge?.webAppUrl && state.driveBridge?.bridgeSecret);
@@ -592,7 +613,7 @@ function renderModal() {
   else if (m === "ADD_STUDENT") html = renderAddStudentModal(state);
   else if (m === "STUDENT_DETAIL") {
     const stu = state.students.find((s) => s.id === p?.id);
-    if (stu) html = renderStudentDetailModal(stu, state.payments);
+    if (stu) html = renderStudentDetailModal(stu, state.payments, state.feeInstallments, state.parentInviteCodes);
   }
   else if (m === "FOLLOW_UP") html = renderFollowUpModal(p);
   else if (m === "SOLVE_DOUBT") html = renderSolveDoubtModal(p, driveConfigured);
@@ -648,6 +669,7 @@ function subscribeParentChildData(child) {
   if (!child || !child.ownerUid) {
     state.attendance = [];
     state.payments = [];
+    state.feeInstallments = [];
     state.results = [];
     state.submissions = [];
     state.checkedPapers = [];
@@ -667,6 +689,11 @@ function subscribeParentChildData(child) {
   subChild(query(collection(db, "feePayments"), where("studentOwnerUid", "==", ownerUid)), (snap) => {
     state.payments = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
       .sort((a, b) => tsMillis(b.paidAt) - tsMillis(a.paidAt));
+    render();
+  });
+  subChild(query(collection(db, "feeInstallments"), where("studentOwnerUid", "==", ownerUid)), (snap) => {
+    state.feeInstallments = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => String(a.dueDate || "").localeCompare(String(b.dueDate || "")));
     render();
   });
   subChild(query(collection(db, "homeworkSubmissions"), where("studentOwnerUid", "==", ownerUid)), (snap) => {
@@ -789,8 +816,21 @@ function startDataListeners(user) {
     safeSub(collection(db, "checkedPapers"), (snap) => {
       state.checkedPapers = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
         .sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
+      autoFlagOverduePracticePapers();
       render();
     });
+    safeSub(collection(db, "feeInstallments"), (snap) => {
+      state.feeInstallments = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => String(a.dueDate || "").localeCompare(String(b.dueDate || "")));
+      render();
+    });
+    safeSub(collection(db, "parentInviteCodes"), (snap) => {
+      state.parentInviteCodes = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      render();
+    });
+    if (!autoFlagTimer) {
+      autoFlagTimer = setInterval(() => autoFlagOverduePracticePapers(), 60000);
+    }
     safeSub(collection(db, "timetableSlots"), (snap) => {
       state.timetableSlots = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       render();
@@ -939,11 +979,20 @@ function startDataListeners(user) {
       state.quizAttempts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       render();
     });
+    safeSub(query(collection(db, "feeInstallments"), where("studentOwnerUid", "==", user.uid)), (snap) => {
+      state.feeInstallments = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        .sort((a, b) => String(a.dueDate || "").localeCompare(String(b.dueDate || "")));
+      render();
+    });
     safeSub(query(collection(db, "checkedPapers"), where("studentOwnerUid", "==", user.uid)), (snap) => {
       state.checkedPapers = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
         .sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
+      autoFlagOverduePracticePapers();
       render();
     });
+    if (!autoFlagTimer) {
+      autoFlagTimer = setInterval(() => autoFlagOverduePracticePapers(), 60000);
+    }
     safeSub(collection(db, "onlineTests"), (snap) => {
       state.onlineTests = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
         .sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
@@ -1034,6 +1083,54 @@ async function queuePush({
   if (board) data.targetBoard = board;
   if (grade != null) data.targetGrade = Number(grade);
   await addDoc(collection(db, "pushNotifications"), data);
+}
+
+function addDaysIso(baseIso, days) {
+  const parts = String(baseIso || todayIso()).split("-").map(Number);
+  const dt = new Date(Date.UTC(parts[0] || 2026, (parts[1] || 1) - 1, parts[2] || 1));
+  dt.setUTCDate(dt.getUTCDate() + Number(days || 0));
+  return dt.toISOString().slice(0, 10);
+}
+
+async function autoFlagOverduePracticePapers() {
+  if (!db || !state.user || !state.profile) return;
+  const isParent = state.profile.role === "PARENT" && !state.isMainAdmin;
+  if (isParent) return;
+  const now = Date.now();
+  const overdueList = (state.checkedPapers || []).filter((p) => {
+    if (!p || !p.id || autoFlagAttemptedIds.has(p.id)) return false;
+    if (p.deadlineAlertSent === true) return false;
+    if (p.practiceStatus === "COMPLETED" || p.practiceStatus === "NONE") return false;
+    const dueMs = tsMillis(p.practiceDeadlineAt);
+    return dueMs > 0 && dueMs < now;
+  });
+  for (const p of overdueList) {
+    autoFlagAttemptedIds.add(p.id);
+    const alertId = sanitizeId(`practice_missed_${p.id}`);
+    const alreadyInInbox = (state.adminInbox || []).some((x) => x.id === alertId);
+    try {
+      await updateDoc(doc(db, "checkedPapers", p.id), {
+        practiceStatus: "OVERDUE",
+        deadlineAlertSent: true,
+        updatedAt: serverTimestamp()
+      });
+      if (!alreadyInInbox) {
+        await setDoc(doc(db, "adminInbox", alertId), {
+          type: "MISSED_PRACTICE_DEADLINE",
+          severity: "CRITICAL",
+          title: `Missed Practice: ${p.studentName || "Student"}`.slice(0, 120),
+          message: `Auto-flagged overdue practice for ${p.testTitle || "Checked Paper"} (${p.subject || "General"}).`.slice(0, 1000),
+          resolved: false,
+          createdByUid: state.user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
+    } catch (err) {
+      // Avoid retrying endlessly on permission conflicts or pre-existing inbox docs
+      console.warn("Auto-flag practice:", err?.message);
+    }
+  }
 }
 
 async function submitActiveOnlineTest(submitReason = "MANUAL") {
@@ -1224,7 +1321,9 @@ async function confirmOnlinePayment(log) {
 // ---------- Delegated Click Events ----------
 document.addEventListener("click", async (e) => {
   const backdrop = e.target.closest(".modal-backdrop");
-  if (backdrop && e.target === backdrop) { state.modal = null; renderModal(); return; }
+  if (backdrop && e.target === backdrop && !backdrop.classList.contains("popup-overlay")) {
+    state.modal = null; state.editingBatch = null; renderModal(); return;
+  }
 
   const navBtn = e.target.closest("[data-nav]");
   if (navBtn) {
@@ -1500,6 +1599,105 @@ document.addEventListener("click", async (e) => {
       } catch (_) {}
       toast("Parent account unlinked.");
       renderModal();
+      return;
+    }
+
+    // One-Tap Parent Invite Codes & Fee Installments / Reminders
+    if (act === "generate-parent-code") {
+      const stu = state.students.find((s) => s.id === id);
+      if (!stu) { toast("Student not found.", true); return; }
+      const code = generateInviteCode6();
+      const expiresAt = Timestamp.fromMillis(Date.now() + 7 * 24 * 3600000);
+      await setDoc(doc(db, "parentInviteCodes", code), {
+        code,
+        studentId: stu.id,
+        studentOwnerUid: stu.ownerUid,
+        studentName: String(stu.fullName || "Student").slice(0, 100),
+        branch: stu.branch || "GGC",
+        used: false,
+        createdByUid: state.user.uid,
+        expiresAt,
+        createdAt: serverTimestamp()
+      });
+      toast(`Invite code ${code} ready (valid 7 days).`);
+      renderModal();
+      return;
+    }
+    if (act === "share-invite-code") {
+      const code = el.dataset.code || "";
+      const name = el.dataset.name || "your child";
+      const shareText = `MIT Sir's Anadkat Academy Parent Portal invite code for ${name}: ${code} (valid 7 days). Open the app, sign in as Parent, and enter this code to link immediately.`;
+      if (navigator.share) {
+        try { await navigator.share({ title: "Parent Portal Invite Code", text: shareText }); return; }
+        catch (_) {}
+      }
+      try { await navigator.clipboard?.writeText(shareText); toast("Invite message copied!"); }
+      catch (_) { toast(`Code: ${code}`); }
+      return;
+    }
+    if (act === "remind-installment") {
+      const inst = (state.feeInstallments || []).find((x) => x.id === id);
+      if (!inst) return;
+      const stu = state.students.find((s) => s.id === inst.studentId) || { id: inst.studentId, ownerUid: inst.studentOwnerUid, parentOwnerUid: "", parentPhone: "" };
+      const isOverdue = String(inst.dueDate || "") < todayIso();
+      await queuePush({
+        type: "FEE_REMINDER",
+        title: isOverdue ? "Overdue Installment Reminder" : "Upcoming Fee Installment",
+        message: `${inst.title} (${formatInr(inst.amountInr)}) for ${inst.studentName} is ${isOverdue ? "overdue since" : "due on"} ${formatDisplayDate(inst.dueDate)}.`,
+        student: stu,
+        targetParentUid: stu.parentOwnerUid || null,
+        parentPhone: stu.parentPhone || null
+      });
+      await updateDoc(doc(db, "feeInstallments", inst.id), {
+        status: isOverdue ? "OVERDUE" : "PENDING",
+        lastReminderSentAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      toast(`Reminder sent for ${inst.title}.`);
+      renderModal();
+      return;
+    }
+    if (act === "mark-installment-paid") {
+      await updateDoc(doc(db, "feeInstallments", id), {
+        status: "PAID",
+        updatedAt: serverTimestamp()
+      });
+      toast("Installment marked PAID.");
+      renderModal();
+      return;
+    }
+    if (act === "delete-installment") {
+      if (confirm("Delete this fee installment?")) {
+        await deleteDoc(doc(db, "feeInstallments", id));
+        toast("Installment deleted.");
+        renderModal();
+      }
+      return;
+    }
+    if (act === "send-scheduled-reminders") {
+      const dueList = (state.feeInstallments || []).filter((inst) => {
+        const k = installmentStatusInfo(inst).key;
+        return k === "OVERDUE" || k === "DUE_SOON";
+      });
+      if (!dueList.length) { toast("No overdue or due-soon installments right now."); return; }
+      for (const inst of dueList) {
+        const stu = state.students.find((s) => s.id === inst.studentId) || { id: inst.studentId, ownerUid: inst.studentOwnerUid, parentOwnerUid: "", parentPhone: "" };
+        const isOverdue = String(inst.dueDate || "") < todayIso();
+        await queuePush({
+          type: "FEE_REMINDER",
+          title: isOverdue ? "Overdue Installment Reminder" : "Upcoming Fee Installment",
+          message: `${inst.title} (${formatInr(inst.amountInr)}) for ${inst.studentName} is ${isOverdue ? "overdue since" : "due on"} ${formatDisplayDate(inst.dueDate)}.`,
+          student: stu,
+          targetParentUid: stu.parentOwnerUid || null,
+          parentPhone: stu.parentPhone || null
+        });
+        await updateDoc(doc(db, "feeInstallments", inst.id), {
+          status: isOverdue ? "OVERDUE" : "PENDING",
+          lastReminderSentAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
+      toast(`Sent ${dueList.length} scheduled installment reminder(s)!`);
       return;
     }
 
@@ -2718,9 +2916,19 @@ document.addEventListener("submit", async (e) => {
 
     if (form.id === "form-upload-practice") {
       const paperId = g("paperId");
-      const file = form.querySelector('input[name="practicePdf"]')?.files?.[0];
-      if (!paperId || !file) { toast("Select a PDF file.", true); return; }
-      const encoded = await encodeFileToChunks(file);
+      const scanFiles = form.querySelector('input[name="scanPhotos"]')?.files;
+      const pdfFile = form.querySelector('input[name="practicePdf"]')?.files?.[0];
+      if (!paperId) { toast("Paper not found.", true); return; }
+      if ((!scanFiles || scanFiles.length === 0) && !pdfFile) {
+        toast("Scan notebook pages or select a PDF file.", true); return;
+      }
+      let encoded;
+      if (scanFiles && scanFiles.length > 0) {
+        toast(`Compiling ${Math.min(scanFiles.length, 8)} scanned page(s) into PDF…`);
+        encoded = await buildPdfChunksFromImages(scanFiles);
+      } else {
+        encoded = await encodeFileToChunks(pdfFile);
+      }
       await writeChunks(`checkedPapers/${paperId}/practiceChunks`, encoded.chunks, state.user.uid);
       await updateDoc(doc(db, "checkedPapers", paperId), {
         practicePdfName: encoded.fileName,
@@ -2730,7 +2938,83 @@ document.addEventListener("submit", async (e) => {
         updatedAt: serverTimestamp()
       });
       state.modal = null; renderModal();
-      toast("Practice PDF saved! Automatic AI checking runs on the Android app."); return;
+      toast(scanFiles && scanFiles.length > 0
+        ? "Scanned pages compiled & uploaded! AI verification runs on Android."
+        : "Practice PDF saved! Automatic AI checking runs on the Android app.");
+      return;
+    }
+
+    if (form.id === "form-redeem-invite") {
+      const code = g("inviteCode").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (code.length < 6 || code.length > 10) { toast("Enter a valid 6–10 character invite code.", true); return; }
+      const codeRef = doc(db, "parentInviteCodes", code);
+      const codeSnap = await getDoc(codeRef);
+      if (!codeSnap.exists()) { toast("Invite code not found. Check the letters and try again.", true); return; }
+      const c = codeSnap.data();
+      if (c.used === true) { toast("This invite code has already been used.", true); return; }
+      const expMs = tsMillis(c.expiresAt);
+      if (expMs > 0 && expMs < Date.now()) { toast("This invite code has expired. Ask the academy for a new code.", true); return; }
+      const batch = writeBatch(db);
+      batch.update(codeRef, {
+        used: true,
+        usedByUid: state.user.uid,
+        usedByEmail: String(state.profile?.email || state.user?.email || "").slice(0, 150),
+        usedAt: serverTimestamp()
+      });
+      batch.update(doc(db, "students", c.studentId), {
+        parentOwnerUid: state.user.uid,
+        parentEmail: String(state.profile?.email || state.user?.email || "").slice(0, 150),
+        lastInviteCodeUsed: code,
+        updatedAt: serverTimestamp()
+      });
+      batch.update(doc(db, "users", state.user.uid), {
+        linkedStudentIds: arrayUnion(c.studentId),
+        linkedStudentOwnerUids: arrayUnion(c.studentOwnerUid),
+        pendingInviteCode: code,
+        updatedAt: serverTimestamp()
+      });
+      await batch.commit();
+      form.reset();
+      toast(`Linked to ${c.studentName || "your child"}!`);
+      return;
+    }
+
+    if (form.id === "form-create-installment-plan") {
+      const stu = state.students.find((s) => s.id === g("studentId"));
+      if (!stu) { toast("Student not found.", true); return; }
+      const due = Math.max(0, Math.round((Number(stu.totalAnnualFee) || 0) - (Number(stu.paidFee) || 0)));
+      if (due <= 0) { toast("No pending fee balance to split.", true); return; }
+      const count = Math.max(2, Math.min(6, Number(g("count")) || 3));
+      const intervalDays = Math.max(7, Math.min(180, Number(g("intervalDays")) || 30));
+      const firstDueDate = /^\d{4}-\d{2}-\d{2}$/.test(g("firstDueDate")) ? g("firstDueDate") : todayIso();
+      const reminderDaysBefore = Math.max(0, Math.min(30, Number(g("reminderDaysBefore")) || 3));
+      const baseAmt = Math.floor(due / count);
+      const remainder = due - baseAmt * count;
+      const batch = writeBatch(db);
+      for (let i = 0; i < count; i++) {
+        const amt = i === count - 1 ? baseAmt + remainder : baseAmt;
+        if (amt <= 0) continue;
+        const dueDate = addDaysIso(firstDueDate, i * intervalDays);
+        const ref = doc(collection(db, "feeInstallments"));
+        batch.set(ref, {
+          studentId: stu.id,
+          studentOwnerUid: stu.ownerUid,
+          studentName: String(stu.fullName || "Student").slice(0, 100),
+          branch: stu.branch || "GGC",
+          title: `Installment ${i + 1} of ${count}`,
+          amountInr: amt,
+          dueDate,
+          status: dueDate < todayIso() ? "OVERDUE" : "PENDING",
+          reminderDaysBefore,
+          createdByUid: state.user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
+      await batch.commit();
+      toast(`Created ${count}-part installment plan for ${stu.fullName}!`);
+      renderModal();
+      return;
     }
 
     if (form.id === "form-link-parent") {

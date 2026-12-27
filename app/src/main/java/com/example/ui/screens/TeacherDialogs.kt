@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -26,11 +29,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Image
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.PictureAsPdf
@@ -254,7 +259,14 @@ fun StudentDetailAndFeeDialog(
     onEditDetails: () -> Unit,
     onShareReportCard: () -> Unit,
     onDeleteStudent: () -> Unit,
-    onRecordPayment: (amount: Long, mode: PaymentMode, label: String, notes: String) -> Unit
+    onRecordPayment: (amount: Long, mode: PaymentMode, label: String, notes: String) -> Unit,
+    installments: List<com.example.data.FeeInstallment> = emptyList(),
+    activeInviteCode: com.example.data.ParentInviteCode? = null,
+    onGenerateParentCode: (() -> Unit)? = null,
+    onCreateInstallmentPlan: ((count: Int, firstDueDate: String, intervalDays: Int, reminderDaysBefore: Long) -> Unit)? = null,
+    onMarkInstallmentPaid: ((com.example.data.FeeInstallment) -> Unit)? = null,
+    onSendInstallmentReminder: ((com.example.data.FeeInstallment) -> Unit)? = null,
+    onDeleteInstallment: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -263,6 +275,10 @@ fun StudentDetailAndFeeDialog(
     var notes by remember { mutableStateOf("") }
     var paymentMode by remember { mutableStateOf(PaymentMode.UPI) }
     var annualFeeText by remember { mutableStateOf(student.totalAnnualFee.toString()) }
+    var planCount by remember { mutableIntStateOf(3) }
+    var planFirstDue by remember { mutableStateOf(AcademyFormat.todayIso()) }
+    var planIntervalDays by remember { mutableIntStateOf(30) }
+    var planReminderDays by remember { mutableIntStateOf(3) }
     var error by remember { mutableStateOf<String?>(null) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -408,6 +424,151 @@ fun StudentDetailAndFeeDialog(
                         if (student.pendingFee > 0L) "Send Fee Reminder Alert"
                         else "No Pending Fees"
                     )
+                }
+
+                if (onGenerateParentCode != null) {
+                    HorizontalDivider()
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                Text("One-Tap Parent Invite Code", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            }
+                            if (activeInviteCode != null && !activeInviteCode.used && !activeInviteCode.isExpired) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        activeInviteCode.code,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    Row {
+                                        IconButton(onClick = {
+                                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            cm?.setPrimaryClip(ClipData.newPlainText("Parent Invite Code", activeInviteCode.code))
+                                            Toast.makeText(context, "Code copied: ${activeInviteCode.code}", Toast.LENGTH_SHORT).show()
+                                        }) {
+                                            Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy invite code")
+                                        }
+                                        IconButton(onClick = {
+                                            val shareText = "Link your Parent Portal for ${student.fullName} in MIT Sir's Anadkat Academy using invite code: ${activeInviteCode.code} (valid for 7 days)."
+                                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_TEXT, shareText)
+                                            }
+                                            context.startActivity(Intent.createChooser(intent, "Share Parent Invite Code"))
+                                        }) {
+                                            Icon(Icons.Rounded.Share, contentDescription = "Share invite code")
+                                        }
+                                    }
+                                }
+                                Text("Share this 6-character code so the parent links automatically.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            OutlinedButton(
+                                onClick = onGenerateParentCode,
+                                enabled = !busy,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("generate_parent_invite_btn")
+                            ) {
+                                Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (activeInviteCode != null && !activeInviteCode.used) "Generate New Code" else "Generate 6-Char Invite Code")
+                            }
+                        }
+                    }
+                }
+
+                if (onCreateInstallmentPlan != null) {
+                    HorizontalDivider()
+                    Text("Installment Plan & Reminders", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    if (installments.isNotEmpty()) {
+                        installments.forEach { inst ->
+                            val statusColor = when {
+                                inst.isPaid -> AcademyTheme.semantic.success
+                                inst.isOverdueNow -> AcademyTheme.semantic.danger
+                                inst.isDueSoon -> AcademyTheme.semantic.warning
+                                else -> AcademyTheme.semantic.info
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("${inst.title} • ${AcademyFormat.formatInr(inst.amountInr)}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                "Due ${inst.dueDate} • ${when { inst.isPaid -> "Paid"; inst.isOverdueNow -> "Overdue"; inst.isDueSoon -> "Due Soon"; else -> "Upcoming" }}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = statusColor
+                                            )
+                                        }
+                                        if (!inst.isPaid) {
+                                            Row {
+                                                if (onSendInstallmentReminder != null) {
+                                                    TextButton(onClick = { onSendInstallmentReminder(inst) }, enabled = !busy) { Text("Remind") }
+                                                }
+                                                if (onMarkInstallmentPaid != null) {
+                                                    TextButton(onClick = { onMarkInstallmentPaid(inst) }, enabled = !busy) { Text("Paid") }
+                                                }
+                                            }
+                                        }
+                                        if (onDeleteInstallment != null) {
+                                            IconButton(onClick = { onDeleteInstallment(inst.id) }, enabled = !busy) {
+                                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete installment", modifier = Modifier.size(18.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (student.pendingFee > 0L) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                            listOf(2, 3, 4, 6).forEach { cnt ->
+                                FilterChip(selected = planCount == cnt, onClick = { planCount = cnt }, label = { Text("${cnt}x") })
+                            }
+                            listOf(30 to "Monthly", 90 to "Quarterly").forEach { (days, lbl) ->
+                                FilterChip(selected = planIntervalDays == days, onClick = { planIntervalDays = days }, label = { Text(lbl) })
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = planFirstDue,
+                                onValueChange = { planFirstDue = it.take(10) },
+                                label = { Text("First Due (YYYY-MM-DD)") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = planReminderDays.toString(),
+                                onValueChange = { planReminderDays = (it.filter(Char::isDigit).toIntOrNull() ?: 3).coerceIn(0, 30) },
+                                label = { Text("Remind Days") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.width(105.dp)
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { onCreateInstallmentPlan(planCount, planFirstDue, planIntervalDays, planReminderDays.toLong()) },
+                            enabled = !busy && AcademyFormat.isValidIsoDate(planFirstDue),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("create_installment_plan_btn")
+                        ) {
+                            Text("Split ${AcademyFormat.formatInr(student.pendingFee)} into $planCount Installments")
+                        }
+                    }
                 }
 
                 HorizontalDivider()

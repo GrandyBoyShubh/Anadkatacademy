@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
@@ -193,6 +194,7 @@ fun ParentPortal(
     val selectedChild by viewModel.selectedChild.collectAsStateWithLifecycle()
     val attendance by viewModel.attendanceState.collectAsStateWithLifecycle()
     val payments by viewModel.paymentsState.collectAsStateWithLifecycle()
+    val feeInstallments by viewModel.feeInstallmentsState.collectAsStateWithLifecycle()
     val results by viewModel.resultsState.collectAsStateWithLifecycle()
     val submissions by viewModel.submissionsState.collectAsStateWithLifecycle()
     val checkedPapers by viewModel.checkedPapersState.collectAsStateWithLifecycle()
@@ -275,6 +277,7 @@ fun ParentPortal(
                             cm?.setPrimaryClip(ClipData.newPlainText(label, text))
                         },
                         onSendRequest = { hint -> viewModel.sendLinkRequest(profile, hint) },
+                        onRedeemCode = { code -> viewModel.redeemInviteCode(profile, code) },
                         onSignOut = onSignOut,
                         modifier = Modifier
                             .fillMaxSize()
@@ -358,16 +361,19 @@ fun ParentPortal(
                                         ParentTab.FINANCE -> ParentFinanceTab(
                                             child = child,
                                             payments = payments,
+                                            installments = feeInstallments,
                                             modifier = contentMod
                                         )
                                         ParentTab.MORE -> ParentMoreTab(
                                             profile = profile,
                                             child = child,
+                                            busy = busy,
                                             subView = moreSubView,
                                             onSubViewChange = { moreSubView = it },
                                             leaveRequests = leaveRequests,
                                             updates = childUpdates,
                                             pushAlerts = pushAlerts,
+                                            onRedeemInviteCode = { code -> viewModel.redeemInviteCode(profile, code) },
                                             onOpenLeaveDialog = { showLeaveDialog = true },
                                             onToggleAlerts = onToggleAlerts,
                                             onOpenAbout = { showAbout = true },
@@ -416,10 +422,12 @@ private fun ParentAwaitingLinkScreen(
     busy: Boolean,
     onCopyText: (String, String) -> Unit,
     onSendRequest: (String) -> Unit,
+    onRedeemCode: (String) -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var childHint by remember(profile.childHint) { mutableStateOf(profile.childHint) }
+    var inviteCode by remember { mutableStateOf("") }
     var sentFeedback by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -446,6 +454,55 @@ private fun ParentAwaitingLinkScreen(
                         }
                     }
                 )
+
+                AcademyCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(
+                                imageVector = Icons.Rounded.Key,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Instant Link with Invite Code",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                            )
+                        }
+                        Text(
+                            text = "Have a 6-character code from the academy? Enter it below to link your child immediately.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = inviteCode,
+                            onValueChange = { inviteCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(10) },
+                            label = { Text("6-Character Invite Code") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("parent_invite_code_input")
+                        )
+                        Button(
+                            onClick = { onRedeemCode(inviteCode) },
+                            enabled = !busy && inviteCode.length >= 6,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = AcademicAmberBright,
+                                contentColor = AcademyNavyDeep
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("parent_redeem_invite_btn")
+                        ) {
+                            Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Link Child Instantly", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
 
                 AcademyCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
@@ -1190,6 +1247,7 @@ private fun ParentTimetableSubView(
 private fun ParentFinanceTab(
     child: StudentRecord,
     payments: List<FeePayment>,
+    installments: List<com.example.data.FeeInstallment>,
     modifier: Modifier = Modifier
 ) {
     val pending = child.pendingFee
@@ -1236,6 +1294,49 @@ private fun ParentFinanceTab(
                 }
             }
         }
+        if (installments.isNotEmpty()) {
+            item { HubSectionHeader("Installment Schedule (${installments.size})") }
+            items(installments, key = { it.id }) { inst ->
+                val pillColor = when {
+                    inst.isPaid -> AcademyTheme.semantic.success
+                    inst.isOverdueNow -> AcademyTheme.semantic.danger
+                    inst.isDueSoon -> AcademyTheme.semantic.warning
+                    else -> AcademyTheme.semantic.info
+                }
+                val pillBg = when {
+                    inst.isPaid -> AcademyTheme.semantic.successContainer
+                    inst.isOverdueNow -> AcademyTheme.semantic.dangerContainer
+                    inst.isDueSoon -> AcademyTheme.semantic.warningContainer
+                    else -> AcademyTheme.semantic.infoContainer
+                }
+                val pillLabel = when {
+                    inst.isPaid -> "Paid"
+                    inst.isOverdueNow -> "Overdue"
+                    inst.isDueSoon -> "Due Soon"
+                    else -> "Upcoming"
+                }
+                AcademyCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(inst.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                            Text(
+                                "Due ${AcademyFormat.formatDisplayDate(inst.dueDate)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(AcademyFormat.formatInr(inst.amountInr), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                            StatusPill(pillLabel, pillColor, pillBg)
+                        }
+                    }
+                }
+            }
+        }
         item { HubSectionHeader("Paid Installments & Receipts") }
         if (payments.isEmpty()) {
             item { Text("No fee receipts recorded yet.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -1266,11 +1367,13 @@ private fun ParentFinanceTab(
 private fun ParentMoreTab(
     profile: UserProfile,
     child: StudentRecord,
+    busy: Boolean,
     subView: String?,
     onSubViewChange: (String?) -> Unit,
     leaveRequests: List<LeaveRequest>,
     updates: List<ExamUpdate>,
     pushAlerts: List<PushNotificationAlert>,
+    onRedeemInviteCode: (String) -> Unit,
     onOpenLeaveDialog: () -> Unit,
     onToggleAlerts: (Boolean) -> Unit,
     onOpenAbout: () -> Unit,
@@ -1278,6 +1381,7 @@ private fun ParentMoreTab(
     modifier: Modifier = Modifier
 ) {
     val themeController = LocalThemeController.current
+    var addCode by remember { mutableStateOf("") }
     if (subView != null) {
         BackHandler { onSubViewChange(null) }
         Column(modifier = modifier) {
@@ -1400,6 +1504,28 @@ private fun ParentMoreTab(
                 subtitle = "${pushAlerts.size} alert${if (pushAlerts.size == 1) "" else "s"} • ${updates.size} notice${if (updates.size == 1) "" else "s"}",
                 onClick = { onSubViewChange("ALERTS") }
             )
+        }
+        item { HubSectionHeader("Link Another Child") }
+        item {
+            AcademyCard(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Have another 6-character invite code?", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = addCode,
+                            onValueChange = { addCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(10) },
+                            label = { Text("Invite Code") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f).testTag("parent_more_invite_code_input")
+                        )
+                        Button(
+                            onClick = { onRedeemInviteCode(addCode); addCode = "" },
+                            enabled = !busy && addCode.length >= 6,
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("parent_more_redeem_btn")
+                        ) { Text("Link") }
+                    }
+                }
+            }
         }
         item { HubSectionHeader("Preferences & Account") }
         item {

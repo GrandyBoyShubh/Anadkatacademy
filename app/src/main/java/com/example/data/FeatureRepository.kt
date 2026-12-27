@@ -853,6 +853,245 @@ class FeatureRepository(private val db: FirebaseFirestore) {
         ).await()
     }
 
+    // =========================================================================
+    // 9. Fee Installment Plans & Scheduled Reminders
+    // =========================================================================
+
+    fun observeAllFeeInstallments(): Flow<List<FeeInstallment>> = flow {
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank()) { emit(emptyList()); return@flow }
+        emitAll(
+            db.collection("feeInstallments")
+                .observeList<FeeInstallment>("feeInstallments", uid)
+                .map { list -> list.sortedBy { it.dueDate } }
+        )
+    }
+
+    fun observeOwnFeeInstallments(ownerUid: String): Flow<List<FeeInstallment>> = flow {
+        if (ownerUid.isBlank()) { emit(emptyList()); return@flow }
+        emitAll(
+            db.collection("feeInstallments")
+                .whereEqualTo("studentOwnerUid", ownerUid)
+                .observeList<FeeInstallment>("feeInstallments", auth.currentUser?.uid.orEmpty())
+                .map { list -> list.sortedBy { it.dueDate } }
+        )
+    }
+
+    suspend fun createInstallmentPlan(
+        student: StudentRecord,
+        installmentCount: Int,
+        firstDueDate: String,
+        intervalDays: Int,
+        reminderDaysBefore: Long
+    ): Result<Int> = runMutation("feeInstallments", OperationType.CREATE) {
+        val uid = requireUserId()
+        val count = installmentCount.coerceIn(1, 12)
+        val total = student.pendingFee.coerceAtLeast(0L)
+        if (total <= 0L) throw IllegalStateException("No pending fee balance to split into installments.")
+        val baseAmount = total / count
+        val remainder = total - (baseAmount * count)
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val cal = java.util.Calendar.getInstance()
+        val parsedStart = runCatching { fmt.parse(firstDueDate) }.getOrNull()
+        if (parsedStart != null) cal.time = parsedStart
+        val safeInterval = intervalDays.coerceIn(7, 180)
+        val safeReminder = reminderDaysBefore.coerceIn(0L, 30L)
+        val batch = db.batch()
+        for (i in 0 until count) {
+            if (i > 0) cal.add(java.util.Calendar.DAY_OF_YEAR, safeInterval)
+            val amt = if (i == count - 1) baseAmount + remainder else baseAmount
+            if (amt <= 0L) continue
+            val docRef = db.collection("feeInstallments").document()
+            batch.set(
+                docRef,
+                mapOf(
+                    "studentId" to student.id,
+                    "studentOwnerUid" to student.ownerUid,
+                    "studentName" to student.fullName.take(100),
+                    "branch" to student.branch,
+                    "title" to "Installment ${i + 1} of $count",
+                    "amountInr" to amt,
+                    "dueDate" to fmt.format(cal.time),
+                    "status" to "PENDING",
+                    "reminderDaysBefore" to safeReminder,
+                    "createdByUid" to uid,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }
+        batch.commit().await()
+        count
+    }
+
+    suspend fun markInstallmentPaid(
+        installment: FeeInstallment,
+        receiptNumber: String = ""
+    ): Result<Unit> = runMutation("feeInstallments/${installment.id}", OperationType.UPDATE) {
+        requireUserId()
+        val updates = mutableMapOf<String, Any>(
+            "status" to "PAID",
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        if (receiptNumber.isNotBlank()) updates["paidReceiptNumber"] = receiptNumber.take(40)
+        db.collection("feeInstallments").document(installment.id).update(updates).await()
+    }
+
+    suspend fun deleteFeeInstallment(installmentId: String): Result<Unit> =
+        runMutation("feeInstallments/$installmentId", OperationType.DELETE) {
+            requireUserId()
+            db.collection("feeInstallments").document(installmentId).delete().await()
+        }
+
+    suspend fun sendInstallmentReminder(
+        installment: FeeInstallment,
+        senderName: String,
+        parentOwnerUid: String = ""
+    ): Result<Unit> = runMutation("pushNotifications", OperationType.CREATE) {
+        val uid = requireUserId()
+        val overdue = installment.isOverdueNow
+        val statusText = if (overdue) "OVERDUE" else "due on ${installment.dueDate}"
+        val title = if (overdue) "Overdue Fee: ${installment.title}" else "Fee Reminder: ${installment.title}"
+        val msg = "Reminder for ${installment.studentName}: ${AcademyFormat.formatInr(installment.amountInr)} (${installment.title}) is $statusText."
+        db.collection("pushNotifications").document().set(
+            mapOf(
+                "type" to PushAlertType.FEE_REMINDER.name,
+                "title" to title.take(80),
+                "message" to msg.take(1000),
+                "targetScope" to "STUDENT",
+                "targetStudentOwnerUid" to installment.studentOwnerUid,
+                "targetStudentId" to installment.studentId,
+                "senderUid" to uid,
+                "senderName" to senderName.ifBlank { "Academy" }.take(100),
+                "status" to "QUEUED",
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        if (parentOwnerUid.isNotBlank()) {
+            runCatching {
+                db.collection("pushNotifications").document().set(
+                    mapOf(
+                        "type" to PushAlertType.FEE_REMINDER.name,
+                        "title" to title.take(80),
+                        "message" to msg.take(1000),
+                        "targetScope" to "PARENT",
+                        "targetParentUid" to parentOwnerUid,
+                        "targetStudentOwnerUid" to installment.studentOwnerUid,
+                        "targetStudentId" to installment.studentId,
+                        "senderUid" to uid,
+                        "senderName" to senderName.ifBlank { "Academy" }.take(100),
+                        "status" to "QUEUED",
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+        }
+        val nextStatus = if (overdue) "OVERDUE" else "PENDING"
+        db.collection("feeInstallments").document(installment.id).update(
+            mapOf(
+                "status" to nextStatus,
+                "lastReminderSentAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
+
+    // =========================================================================
+    // 10. One-Tap Parent Invite Codes
+    // =========================================================================
+
+    fun observeParentInviteCodes(): Flow<List<ParentInviteCode>> = flow {
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank()) { emit(emptyList()); return@flow }
+        emitAll(
+            db.collection("parentInviteCodes")
+                .observeList<ParentInviteCode>("parentInviteCodes", uid)
+                .map { list -> list.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L } }
+        )
+    }
+
+    suspend fun generateParentInviteCode(student: StudentRecord): Result<String> =
+        runMutation("parentInviteCodes", OperationType.CREATE) {
+            val uid = requireUserId()
+            val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+            val rnd = java.security.SecureRandom()
+            val code = (1..6).map { alphabet[rnd.nextInt(alphabet.length)] }.joinToString("")
+            val expiresAt = Timestamp(java.util.Date(System.currentTimeMillis() + 7L * 86_400_000L))
+            db.collection("parentInviteCodes").document(code).set(
+                mapOf(
+                    "code" to code,
+                    "studentId" to student.id,
+                    "studentOwnerUid" to student.ownerUid,
+                    "studentName" to student.fullName.take(100),
+                    "branch" to student.branch,
+                    "used" to false,
+                    "createdByUid" to uid,
+                    "expiresAt" to expiresAt,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            code
+        }
+
+    suspend fun redeemParentInviteCode(profile: UserProfile, rawCode: String): Result<String> =
+        runMutation("parentInviteCodes", OperationType.UPDATE) {
+            val uid = requireUserId()
+            val code = rawCode.trim().uppercase().replace(Regex("[^A-Z0-9]"), "")
+            if (code.length < 6 || code.length > 10) {
+                throw IllegalArgumentException("Enter the 6-character invite code shared by the academy.")
+            }
+            val codeRef = db.collection("parentInviteCodes").document(code)
+            val snap = codeRef.get().await()
+            if (!snap.exists()) {
+                throw IllegalArgumentException("Invite code not found. Please double-check the code.")
+            }
+            val used = snap.getBoolean("used") == true
+            if (used) {
+                throw IllegalStateException("This invite code has already been used.")
+            }
+            val exp = snap.getTimestamp("expiresAt")
+            if (exp != null && exp.toDate().time < System.currentTimeMillis()) {
+                throw IllegalStateException("This invite code has expired. Ask the academy for a new code.")
+            }
+            val studentId = snap.getString("studentId").orEmpty()
+            val studentOwnerUid = snap.getString("studentOwnerUid").orEmpty()
+            val studentName = snap.getString("studentName").orEmpty().ifBlank { "Student" }
+            if (studentId.isBlank() || studentOwnerUid.isBlank()) {
+                throw IllegalStateException("Invite code is incomplete. Contact the academy.")
+            }
+            val email = auth.currentUser?.email.orEmpty().ifBlank { profile.email }
+            val batch = db.batch()
+            batch.update(
+                codeRef,
+                mapOf(
+                    "used" to true,
+                    "usedByUid" to uid,
+                    "usedByEmail" to email.take(150),
+                    "usedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.update(
+                db.collection("students").document(studentId),
+                mapOf(
+                    "parentOwnerUid" to uid,
+                    "parentEmail" to email.take(150),
+                    "lastInviteCodeUsed" to code,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.update(
+                db.collection("users").document(uid),
+                mapOf(
+                    "linkedStudentIds" to FieldValue.arrayUnion(studentId),
+                    "linkedStudentOwnerUids" to FieldValue.arrayUnion(studentOwnerUid),
+                    "pendingInviteCode" to code,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.commit().await()
+            studentName
+        }
+
     private suspend fun <T> runMutation(
         path: String,
         op: OperationType,

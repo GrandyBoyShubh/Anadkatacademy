@@ -7,6 +7,7 @@ import com.example.data.AttendanceRecord
 import com.example.data.CheckedPaper
 import com.example.data.ExamUpdate
 import com.example.data.FeatureRepository
+import com.example.data.FeeInstallment
 import com.example.data.FeePayment
 import com.example.data.HomeworkAssignment
 import com.example.data.HomeworkSubmission
@@ -93,6 +94,11 @@ class ParentViewModel(
             repository.observeOwnFeePayments(child.ownerUid)
         }
 
+    val feeInstallmentsState: StateFlow<List<FeeInstallment>> =
+        observeForSelectedChild(emptyList()) { child ->
+            featureRepository.observeOwnFeeInstallments(child.ownerUid)
+        }
+
     val resultsState: StateFlow<List<TestResult>> =
         observeForSelectedChild(emptyList()) { child ->
             repository.observeOwnTestResults(child.ownerUid)
@@ -153,6 +159,21 @@ class ParentViewModel(
                 }
                 .onFailure {
                     _message.value = extractFirestoreErrorMessage(it, "Could not send link request.")
+                }
+            _busy.value = false
+        }
+    }
+
+    fun redeemInviteCode(profile: UserProfile, code: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            _busy.value = true
+            featureRepository.redeemParentInviteCode(profile, code)
+                .onSuccess { studentName ->
+                    _message.value = "Linked instantly to $studentName! Loading portal…"
+                    onDone()
+                }
+                .onFailure {
+                    _message.value = extractFirestoreErrorMessage(it, "Could not redeem invite code.")
                 }
             _busy.value = false
         }

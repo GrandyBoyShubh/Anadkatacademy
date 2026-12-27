@@ -813,3 +813,139 @@ export function browserNotify(title, body) {
     new Notification(title, { body, icon: "./icon-512.png" });
   } catch (_) {}
 }
+
+export function generateInviteCode6() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = new Uint8Array(6);
+  if (typeof crypto !== "undefined" && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 6; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  return Array.from(bytes).map((b) => alphabet[b % alphabet.length]).join("");
+}
+
+export function installmentStatusInfo(inst) {
+  if (!inst) return { key: "PENDING", label: "Upcoming", cls: "pill-info" };
+  if (inst.status === "PAID") return { key: "PAID", label: "Paid", cls: "pill-success" };
+  const today = todayIso();
+  if (inst.dueDate && inst.dueDate < today) return { key: "OVERDUE", label: "Overdue", cls: "pill-danger" };
+  if (inst.dueDate) {
+    const dueMs = new Date(`${inst.dueDate}T00:00:00`).getTime();
+    const diffDays = Math.floor((dueMs - Date.now()) / 86400000);
+    const remindDays = Math.max(0, Math.min(30, Number(inst.reminderDaysBefore ?? 3)));
+    if (diffDays >= 0 && diffDays <= remindDays) return { key: "DUE_SOON", label: "Due Soon", cls: "pill-warning" };
+  }
+  return { key: "PENDING", label: "Upcoming", cls: "pill-info" };
+}
+
+/**
+ * Converts 1-8 camera/gallery image files into a single valid multi-page PDF
+ * (JPEG DCTDecode streams, zero external dependencies) and returns base64 chunks.
+ */
+export async function buildPdfChunksFromImages(fileList) {
+  const files = Array.from(fileList || []).slice(0, 8);
+  if (!files.length) throw new Error("No photos selected.");
+
+  const loadJpeg = (file, maxEdge, quality) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read image."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Could not decode image."));
+      img.onload = () => {
+        const scale = Math.min(1, maxEdge / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#FFFFFF";
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL("image/jpeg", quality);
+        const b64 = dataUrl.split(",")[1];
+        const binStr = atob(b64);
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+        resolve({ bytes, w, h });
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  const enc = new TextEncoder();
+  const buildPdfBytes = (pages) => {
+    const parts = [];
+    const offsets = [0];
+    let pos = 0;
+    const pushBytes = (u8) => { parts.push(u8); pos += u8.length; };
+    const pushStr = (s) => pushBytes(enc.encode(s));
+    const startObj = (id) => { offsets[id] = pos; pushStr(`${id} 0 obj\n`); };
+
+    pushStr("%PDF-1.4\n%\xFF\xFF\xFF\xFF\n");
+    const n = pages.length;
+    const pageIds = [];
+    let nextId = 3;
+    for (let i = 0; i < n; i++) pageIds.push(nextId + i * 3);
+
+    startObj(1);
+    pushStr(`<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`);
+    startObj(2);
+    pushStr(`<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(" ")}] /Count ${n} >>\nendobj\n`);
+
+    pages.forEach((pg, i) => {
+      const pId = pageIds[i];
+      const imgId = pId + 1;
+      const cId = pId + 2;
+      const ptW = 595;
+      const ptH = Math.max(200, Math.min(960, Math.round((pg.h / pg.w) * ptW)));
+      const content = `q ${ptW} 0 0 ${ptH} 0 0 cm /Im0 Do Q\n`;
+      const contentBytes = enc.encode(content);
+
+      startObj(pId);
+      pushStr(`<< /Type /Page /Parent 2 0 R /Resources << /XObject << /Im0 ${imgId} 0 R >> >> /MediaBox [0 0 ${ptW} ${ptH}] /Contents ${cId} 0 R >>\nendobj\n`);
+
+      startObj(imgId);
+      pushStr(`<< /Type /XObject /Subtype /Image /Width ${pg.w} /Height ${pg.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${pg.bytes.length} >>\nstream\n`);
+      pushBytes(pg.bytes);
+      pushStr(`\nendstream\nendobj\n`);
+
+      startObj(cId);
+      pushStr(`<< /Length ${contentBytes.length} >>\nstream\n`);
+      pushBytes(contentBytes);
+      pushStr(`endstream\nendobj\n`);
+    });
+
+    const xrefPos = pos;
+    const totalObjs = 2 + n * 3;
+    pushStr(`xref\n0 ${totalObjs + 1}\n0000000000 65535 f \n`);
+    for (let id = 1; id <= totalObjs; id++) {
+      pushStr(`${String(offsets[id]).padStart(10, "0")} 00000 n \n`);
+    }
+    pushStr(`trailer\n<< /Size ${totalObjs + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`);
+
+    const merged = new Uint8Array(pos);
+    let writeAt = 0;
+    for (const chunk of parts) { merged.set(chunk, writeAt); writeAt += chunk.length; }
+    return merged;
+  };
+
+  const passes = [[1080, 0.72], [900, 0.6], [760, 0.48]];
+  for (const [edge, q] of passes) {
+    const pages = await Promise.all(files.map((f) => loadJpeg(f, edge, q)));
+    const pdfBytes = buildPdfBytes(pages);
+    if (pdfBytes.length <= 2_600_000) {
+      let bin = "";
+      for (let i = 0; i < pdfBytes.length; i++) bin += String.fromCharCode(pdfBytes[i]);
+      const b64 = btoa(bin);
+      const chunks = [];
+      for (let i = 0; i < b64.length; i += 500000) chunks.push(b64.slice(i, i + 500000));
+      return { fileName: `practice_scan_${Date.now()}.pdf`, sizeBytes: pdfBytes.length, chunks };
+    }
+  }
+  throw new Error("Scanned pages exceed 2.6 MB even after compression. Try fewer photos.");
+}
+

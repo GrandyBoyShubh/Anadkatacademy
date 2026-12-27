@@ -3,7 +3,8 @@ import {
   esc, branchLabel, boardLabel, streamLabel, displayStreamFor, seniorStreamOrNull, batchDisplayLabel,
   sectionMeta, sourceMeta, formatInr, formatDisplayDate, formatTimestamp,
   formatFileSize, formatCountdown, attendancePercent,
-  matchesTeacherBranchAndSubject, todayIso, renderBarChartSvg, tsMillis
+  matchesTeacherBranchAndSubject, todayIso, renderBarChartSvg, tsMillis,
+  installmentStatusInfo
 } from "./data.js";
 import { renderTeacherQuizzesScreen, isQuizOpen } from "./quiz-module.js";
 import { renderAtRiskScreen, evaluateAtRiskStudents } from "./at-risk-module.js";
@@ -513,7 +514,22 @@ export function renderTeacherView(state) {
     const fStatus = state.dirFilterStatus || "ALL";
     const q = String(state.dirSearch || "").trim().toLowerCase();
 
+    const dueInsts = (state.feeInstallments || []).filter((i) => {
+      const k = installmentStatusInfo(i).key;
+      return k === "OVERDUE" || k === "DUE_SOON";
+    });
+    const overdueInstCnt = dueInsts.filter((i) => installmentStatusInfo(i).key === "OVERDUE").length;
+    const dueSoonInstCnt = dueInsts.length - overdueInstCnt;
+
     const rzpBar = `
+      ${dueInsts.length > 0 ? `
+        <div class="card row-between wrap" style="border-color:color-mix(in srgb,var(--warning) 45%,var(--border))">
+          <div class="col">
+            <span class="mono-label" style="color:var(--warning)">SCHEDULED INSTALLMENT REMINDERS</span>
+            <strong>${dueInsts.length} alert(s) ready • ${overdueInstCnt} overdue • ${dueSoonInstCnt} due soon</strong>
+          </div>
+          <button class="btn btn-volt btn-sm" data-act="send-scheduled-reminders">${svgIcon("bell", 14)} Send All Reminders</button>
+        </div>` : ""}
       <div class="card row-between wrap">
         <div class="col">
           <span class="mono-label muted">RAZORPAY ONLINE TUITION FEES</span>

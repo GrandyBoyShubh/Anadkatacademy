@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Rect
+import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Base64
@@ -310,6 +312,73 @@ object MediaFileHelper {
             )
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    suspend fun createPdfFromImageUris(
+        context: Context,
+        imageUris: List<Uri>,
+        baseName: String = "practice_scan"
+    ): Result<Pair<Uri, File>> = withContext(Dispatchers.IO) {
+        if (imageUris.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("No scanned pages provided."))
+        }
+        val safeUris = imageUris.take(MAX_CHUNKS)
+        val dir = File(context.cacheDir, "homework").apply { mkdirs() }
+        val safeBase = baseName.replace(Regex("[^a-zA-Z0-9._\\-]"), "_").ifBlank { "practice_scan" }
+        val outFile = File(dir, "${safeBase}_${System.currentTimeMillis()}.pdf")
+
+        // Adaptive compression pass so multi-page scans stay cleanly under the 2 MB Firestore chunk cap
+        val passes = listOf(1080 to 72, 920 to 60, 760 to 48)
+        for ((maxEdge, quality) in passes) {
+            val pdf = PdfDocument()
+            try {
+                var added = 0
+                safeUris.forEach { uri ->
+                    val rawBytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@forEach
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
+                    val maxDim = max(bounds.outWidth, bounds.outHeight)
+                    val sample = if (maxDim > maxEdge) (maxDim / maxEdge.toDouble()).roundToInt().coerceAtLeast(1) else 1
+                    val decoded = BitmapFactory.decodeByteArray(
+                        rawBytes, 0, rawBytes.size, BitmapFactory.Options().apply { inSampleSize = sample }
+                    ) ?: return@forEach
+                    val scaled = scaleDownIfNeeded(decoded, maxEdge)
+                    if (scaled != decoded) decoded.recycle()
+                    val jpegStream = ByteArrayOutputStream()
+                    scaled.compress(Bitmap.CompressFormat.JPEG, quality, jpegStream)
+                    scaled.recycle()
+                    val jpegBytes = jpegStream.toByteArray()
+                    val pageBmp = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size) ?: return@forEach
+                    val pageW = 595 // A4 points at 72 dpi
+                    val pageH = ((pageBmp.height.toFloat() / pageBmp.width.toFloat()) * pageW).roundToInt().coerceIn(300, 960)
+                    val pageInfo = PdfDocument.PageInfo.Builder(pageW, pageH, added + 1).create()
+                    val page = pdf.startPage(pageInfo)
+                    page.canvas.drawBitmap(pageBmp, null, Rect(0, 0, pageW, pageH), null)
+                    pdf.finishPage(page)
+                    pageBmp.recycle()
+                    added++
+                }
+                if (added == 0) {
+                    pdf.close()
+                    return@withContext Result.failure(IllegalArgumentException("Could not decode any of the scanned pages."))
+                }
+                outFile.outputStream().use { pdf.writeTo(it) }
+                pdf.close()
+                if (outFile.length() <= MAX_FILE_BYTES) {
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+                    return@withContext Result.success(uri to outFile)
+                }
+            } catch (e: Exception) {
+                runCatching { pdf.close() }
+                return@withContext Result.failure(e)
+            }
+        }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+        if (outFile.length() <= MAX_FILE_BYTES) {
+            Result.success(uri to outFile)
+        } else {
+            Result.failure(IllegalArgumentException("Scanned pages exceed 2 MB even after compression. Try fewer pages."))
         }
     }
 

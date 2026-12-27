@@ -124,6 +124,7 @@ service cloud.firestore {
         isValidOptionalString(data, 'rollNumber', 30) &&
         isValidOptionalString(data, 'subjects', 200) &&
         isValidOptionalString(data, 'childHint', 200) &&
+        isValidOptionalString(data, 'pendingInviteCode', 16) &&
         (!( 'linkedStudentIds' in data ) || (data.linkedStudentIds is list && data.linkedStudentIds.size() <= 10)) &&
         (!( 'linkedStudentOwnerUids' in data ) || (data.linkedStudentOwnerUids is list && data.linkedStudentOwnerUids.size() <= 10)) &&
         data.profileComplete is bool &&
@@ -172,6 +173,7 @@ service cloud.firestore {
         data.parentPhone is string && data.parentPhone.size() >= 10 && data.parentPhone.size() <= 20 &&
         isValidOptionalString(data, 'parentOwnerUid', 128) &&
         isValidOptionalString(data, 'parentEmail', 150) &&
+        isValidOptionalString(data, 'lastInviteCodeUsed', 16) &&
         data.address is string && data.address.size() >= 10 && data.address.size() <= 400 &&
         data.totalAnnualFee is int && data.totalAnnualFee >= 0 && data.totalAnnualFee <= 5000000 &&
         data.paidFee is int && data.paidFee >= 0 && data.paidFee <= 5000000 &&
@@ -207,6 +209,49 @@ service cloud.firestore {
         isValidOptionalString(data, 'notes', 200) &&
         data.recordedByUid is string && data.recordedByUid.size() >= 1 && data.recordedByUid.size() <= 128 &&
         isValidTimestamp(data.paidAt);
+    }
+
+    function isValidFeeInstallment(data) {
+      return data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128 &&
+        data.studentOwnerUid is string && data.studentOwnerUid.size() >= 1 && data.studentOwnerUid.size() <= 128 &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
+        (!( 'branch' in data ) || isValidBranch(data.branch)) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+        data.amountInr is int && data.amountInr >= 1 && data.amountInr <= 5000000 &&
+        data.dueDate is string && data.dueDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        data.status in ['PENDING', 'PAID', 'OVERDUE'] &&
+        data.reminderDaysBefore is int && data.reminderDaysBefore >= 0 && data.reminderDaysBefore <= 30 &&
+        (!( 'lastReminderSentAt' in data ) || isValidTimestamp(data.lastReminderSentAt)) &&
+        isValidOptionalString(data, 'paidReceiptNumber', 40) &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidParentInviteCode(data, code) {
+      return code.matches('^[A-Z0-9]{6,10}$') &&
+        data.code == code &&
+        data.studentId is string && data.studentId.size() >= 1 && data.studentId.size() <= 128 &&
+        data.studentOwnerUid is string && data.studentOwnerUid.size() >= 1 && data.studentOwnerUid.size() <= 128 &&
+        data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 100 &&
+        (!( 'branch' in data ) || isValidBranch(data.branch)) &&
+        data.used is bool &&
+        isValidOptionalString(data, 'usedByUid', 128) &&
+        isValidOptionalString(data, 'usedByEmail', 150) &&
+        data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+        data.expiresAt is timestamp &&
+        isValidTimestamp(data.createdAt);
+    }
+
+    function isRedeemingValidInvite(code, studentId) {
+      return code is string &&
+        code.matches('^[A-Z0-9]{6,10}$') &&
+        exists(/databases/$(database)/documents/parentInviteCodes/$(code)) &&
+        get(/databases/$(database)/documents/parentInviteCodes/$(code)).data.used == false &&
+        get(/databases/$(database)/documents/parentInviteCodes/$(code)).data.studentId == studentId &&
+        request.time <= get(/databases/$(database)/documents/parentInviteCodes/$(code)).data.expiresAt &&
+        getAfter(/databases/$(database)/documents/parentInviteCodes/$(code)).data.used == true &&
+        getAfter(/databases/$(database)/documents/parentInviteCodes/$(code)).data.usedByUid == request.auth.uid;
     }
 
     function isValidHomework(data) {
@@ -465,6 +510,30 @@ service cloud.firestore {
             isMainAdmin() &&
             existing().role == 'PARENT' &&
             incoming().diff(existing()).affectedKeys().hasOnly(['linkedStudentIds', 'linkedStudentOwnerUids', 'updatedAt'])
+          ) ||
+          (
+            request.auth.uid == userId &&
+            existing().role == 'PARENT' &&
+            incoming().roleStatus == existing().roleStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['linkedStudentIds', 'linkedStudentOwnerUids', 'pendingInviteCode', 'updatedAt']) &&
+            ('pendingInviteCode' in incoming()) &&
+            incoming().pendingInviteCode is string &&
+            incoming().pendingInviteCode.matches('^[A-Z0-9]{6,10}$') &&
+            exists(/databases/$(database)/documents/parentInviteCodes/$(incoming().pendingInviteCode)) &&
+            get(/databases/$(database)/documents/parentInviteCodes/$(incoming().pendingInviteCode)).data.used == false &&
+            request.time <= get(/databases/$(database)/documents/parentInviteCodes/$(incoming().pendingInviteCode)).data.expiresAt &&
+            getAfter(/databases/$(database)/documents/parentInviteCodes/$(incoming().pendingInviteCode)).data.used == true &&
+            getAfter(/databases/$(database)/documents/parentInviteCodes/$(incoming().pendingInviteCode)).data.usedByUid == request.auth.uid &&
+            get(/databases/$(database)/documents/parentInviteCodes/$(incoming().pendingInviteCode)).data.studentId in incoming().linkedStudentIds &&
+            get(/databases/$(database)/documents/parentInviteCodes/$(incoming().pendingInviteCode)).data.studentOwnerUid in incoming().linkedStudentOwnerUids &&
+            (
+              (!('linkedStudentIds' in existing()) && incoming().linkedStudentIds.size() == 1) ||
+              ('linkedStudentIds' in existing() && incoming().linkedStudentIds.hasAll(existing().linkedStudentIds) && incoming().linkedStudentIds.size() <= existing().linkedStudentIds.size() + 1)
+            ) &&
+            (
+              (!('linkedStudentOwnerUids' in existing()) && incoming().linkedStudentOwnerUids.size() == 1) ||
+              ('linkedStudentOwnerUids' in existing() && incoming().linkedStudentOwnerUids.hasAll(existing().linkedStudentOwnerUids) && incoming().linkedStudentOwnerUids.size() <= existing().linkedStudentOwnerUids.size() + 1)
+            )
           )
         );
 
@@ -561,6 +630,13 @@ service cloud.firestore {
           (
             existing().ownerUid == request.auth.uid &&
             incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'rollNumber', 'board', 'grade', 'stream', 'branch', 'batchId', 'studentPhone', 'parentName', 'parentPhone', 'address', 'updatedAt'])
+          ) ||
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['parentOwnerUid', 'parentEmail', 'lastInviteCodeUsed', 'updatedAt']) &&
+            incoming().parentOwnerUid == request.auth.uid &&
+            (!('parentOwnerUid' in existing()) || existing().parentOwnerUid == '' || existing().parentOwnerUid == request.auth.uid) &&
+            ('lastInviteCodeUsed' in incoming()) &&
+            isRedeemingValidInvite(incoming().lastInviteCodeUsed, studentId)
           )
         );
 
@@ -1472,6 +1548,54 @@ service cloud.firestore {
         incoming().featureKey is string && incoming().featureKey.size() >= 1 && incoming().featureKey.size() <= 40 &&
         isValidTimestamp(incoming().createdAt);
       allow update, delete: if false;
+    }
+
+    // --- Fee Installment Plans & Scheduled Reminders ---
+    match /feeInstallments/{installmentId} {
+      allow get: if isSignedIn() && isValidId(installmentId) && (
+        isTeacher() ||
+        (resource != null && resource.data.studentOwnerUid == request.auth.uid) ||
+        (resource != null && isParentOfStudentOwner(resource.data.studentOwnerUid))
+      );
+      allow list: if isSignedIn() && (
+        isTeacher() ||
+        resource.data.studentOwnerUid == request.auth.uid ||
+        isParentOfStudentOwner(resource.data.studentOwnerUid)
+      );
+      allow create: if isTeacher() &&
+        isValidId(installmentId) &&
+        incoming().createdByUid == request.auth.uid &&
+        isValidFeeInstallment(incoming());
+      allow update: if isTeacher() &&
+        isValidId(installmentId) &&
+        incoming().studentId == existing().studentId &&
+        incoming().studentOwnerUid == existing().studentOwnerUid &&
+        incoming().createdAt == existing().createdAt &&
+        isValidFeeInstallment(incoming());
+      allow delete: if isTeacher() && isValidId(installmentId);
+    }
+
+    // --- One-Tap Parent Invite Codes ---
+    match /parentInviteCodes/{code} {
+      allow get: if isSignedIn() && isValidId(code) && code.matches('^[A-Z0-9]{6,10}$');
+      allow list: if isTeacher();
+      allow create: if isTeacher() &&
+        isValidId(code) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().used == false &&
+        isValidParentInviteCode(incoming(), code);
+      allow update: if isSignedIn() && isValidId(code) && (
+        (isTeacher() && isValidParentInviteCode(incoming(), code)) ||
+        (
+          existing().used == false &&
+          request.time <= existing().expiresAt &&
+          incoming().used == true &&
+          incoming().usedByUid == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['used', 'usedByUid', 'usedByEmail', 'usedAt']) &&
+          isValidTimestamp(incoming().usedAt)
+        )
+      );
+      allow delete: if isTeacher() && isValidId(code);
     }
   }
 }

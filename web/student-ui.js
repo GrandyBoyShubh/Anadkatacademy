@@ -3,7 +3,8 @@ import {
   esc, safeHttpUrl, branchLabel, streamLabel, batchDisplayLabel,
   formatInr, formatDisplayDate, formatTimestamp, formatFileSize,
   formatCountdown, computeGradeLabel, attendancePercent,
-  renderDonutSvg, renderLineChartSvg, tsMillis, matchesStreamTarget
+  renderDonutSvg, renderLineChartSvg, tsMillis, matchesStreamTarget,
+  installmentStatusInfo
 } from "./data.js";
 import { renderStudentQuizzesScreen, quizMatchesStudent, isQuizOpen } from "./quiz-module.js";
 import {
@@ -392,6 +393,23 @@ export function renderStudentView(state) {
               </div>
             </div>`).join("")}
         </div>` : ""}
+
+      ${(state.feeInstallments || []).length > 0 ? `
+        <div class="mono-label muted">INSTALLMENT SCHEDULE (${state.feeInstallments.length})</div>
+        <div class="col">${[...state.feeInstallments].sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate))).map((inst) => {
+          const info = installmentStatusInfo(inst);
+          return `
+            <div class="card row-between wrap">
+              <div class="col">
+                <strong>${esc(inst.title)}</strong>
+                <span class="subtle">Due ${esc(formatDisplayDate(inst.dueDate))}</span>
+              </div>
+              <div class="row">
+                <strong>${esc(formatInr(inst.amountInr))}</strong>
+                <span class="pill ${info.cls}">${esc(info.label)}</span>
+              </div>
+            </div>`;
+        }).join("")}</div>` : ""}
 
       <div class="mono-label muted">OFFICIAL FEE RECEIPTS (${payments.length})</div>
       ${payments.length === 0 ? `<div class="card empty-state"><div class="empty-icon">${svgIcon("receipt", 28)}</div><strong>No receipts recorded yet</strong><div class="subtle">Confirmed online and office payments appear here instantly.</div></div>` :
