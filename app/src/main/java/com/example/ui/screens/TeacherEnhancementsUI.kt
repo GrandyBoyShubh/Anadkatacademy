@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AssignmentTurnedIn
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ManageAccounts
@@ -233,12 +234,14 @@ fun EditTeacherProfileDialog(
     profile: UserProfile,
     busy: Boolean,
     onDismiss: () -> Unit,
-    onSave: (displayName: String, phone: String, subjects: String, branch: AcademyBranch) -> Unit
+    onSave: (displayName: String, phone: String, subjects: String, branches: List<AcademyBranch>) -> Unit
 ) {
     var name by remember(profile.uid) { mutableStateOf(profile.displayName) }
     var phone by remember(profile.uid) { mutableStateOf(profile.studentPhone) }
     var subjects by remember(profile.uid) { mutableStateOf(profile.subjects) }
-    var branch by remember(profile.uid) { mutableStateOf(profile.branchEnum) }
+    var selectedBranches by remember(profile.uid, profile.branch, profile.branches) {
+        mutableStateOf(profile.branchesEnum.toSet())
+    }
 
     val quickSubjects = listOf(
         "Mathematics", "Physics", "Chemistry", "Biology", "Science",
@@ -270,7 +273,7 @@ fun EditTeacherProfileDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    "Students use your branch and subjects to send doubts straight to you.",
+                    "Students use your assigned branches and subjects to send doubts straight to you.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -288,20 +291,46 @@ fun EditTeacherProfileDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("edit_teacher_phone_input")
                 )
-                Text("Primary Branch", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Text("Branches (select 1 or more)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     AcademyBranch.entries.forEach { b ->
+                        val isSelected = b in selectedBranches
                         FilterChip(
-                            selected = branch == b,
-                            onClick = { branch = b },
+                            selected = isSelected,
+                            onClick = {
+                                selectedBranches = if (isSelected) {
+                                    if (selectedBranches.size > 1) selectedBranches - b else selectedBranches
+                                } else {
+                                    selectedBranches + b
+                                }
+                            },
+                            leadingIcon = if (isSelected) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            } else null,
                             label = { Text(b.shortLabel) },
                             modifier = Modifier.testTag("edit_teacher_branch_${b.name.lowercase()}")
                         )
                     }
                 }
+                val orderedSelection = AcademyBranch.entries.filter { it in selectedBranches }
+                Text(
+                    text = if (orderedSelection.size == 1) {
+                        "Active: ${orderedSelection.first().label} (select more if you teach at multiple branches)"
+                    } else {
+                        "Active (${orderedSelection.size}): ${orderedSelection.joinToString(", ") { it.shortLabel }}"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 OutlinedTextField(
                     value = subjects,
                     onValueChange = { if (it.length <= 200) subjects = it },
@@ -328,8 +357,12 @@ fun EditTeacherProfileDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onSave(name.trim(), phone.trim(), subjects.trim(), branch) },
-                enabled = !busy && name.trim().length >= 2,
+                onClick = {
+                    val orderedBranches = AcademyBranch.entries.filter { it in selectedBranches }
+                        .ifEmpty { listOf(profile.branchEnum) }
+                    onSave(name.trim(), phone.trim(), subjects.trim(), orderedBranches)
+                },
+                enabled = !busy && name.trim().length >= 2 && selectedBranches.isNotEmpty(),
                 modifier = Modifier.heightIn(min = 48.dp).testTag("save_teacher_profile_btn")
             ) {
                 if (busy) {

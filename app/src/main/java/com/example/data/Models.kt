@@ -268,6 +268,7 @@ data class UserProfile(
     val grade: Long = 10L,
     val stream: String = AcademicStream.FOUNDATION.name,
     val branch: String = AcademyBranch.GGC.name,
+    val branches: List<String> = emptyList(),
     val rollNumber: String = "",
     val subjects: String = "",
     val linkedStudentIds: List<String> = emptyList(),
@@ -283,6 +284,13 @@ data class UserProfile(
     val boardEnum: AcademicBoard get() = AcademicBoard.fromRaw(board)
     val streamEnum: AcademicStream get() = AcademicStream.fromRaw(stream)
     val branchEnum: AcademyBranch get() = AcademyBranch.fromRaw(branch)
+    val branchesEnum: List<AcademyBranch>
+        get() = branches
+            .mapNotNull { raw -> AcademyBranch.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } }
+            .distinct()
+            .ifEmpty { listOf(branchEnum) }
+    val branchesShortLabel: String
+        get() = branchesEnum.joinToString(", ") { it.shortLabel }
     val gradeInt: Int get() = grade.toInt().coerceIn(6, 12)
 }
 
@@ -650,10 +658,18 @@ data class FacultyDirectoryEntry(
     val displayName: String = "",
     val subjects: String = "",
     val branch: String = AcademyBranch.GGC.name,
+    val branches: List<String> = emptyList(),
     val active: Boolean = true,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     val branchEnum: AcademyBranch get() = AcademyBranch.fromRaw(branch)
+    val branchesEnum: List<AcademyBranch>
+        get() = branches
+            .mapNotNull { raw -> AcademyBranch.entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } }
+            .distinct()
+            .ifEmpty { listOf(branchEnum) }
+    val branchesShortLabel: String
+        get() = branchesEnum.joinToString(", ") { it.shortLabel }
     val effectiveUid: String get() = uid.ifBlank { id }
     val subjectList: List<String>
         get() = subjects

@@ -17,7 +17,7 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
 import { FIREBASE_CONFIG, FIRESTORE_DATABASE_ID, isFirebaseConfigured } from "./firebase-config.js";
 import {
   MAIN_ADMIN_EMAIL, isPrimaryAdminEmail, isHiddenDevAdminEmail, BRANCHES, BOARDS, streamsForGrade,
-  esc, branchLabel, streamLabel, displayStreamFor, seniorStreamOrNull, batchDisplayLabel,
+  esc, branchLabel, profileBranches, branchesLabel, streamLabel, displayStreamFor, seniorStreamOrNull, batchDisplayLabel,
   normalizeUsername, isValidUsername, usernameToAuthEmail, emailToAdminDocId,
   todayIso, formatInr, formatDisplayDate, computeFeeStatus, computeGradeLabel,
   attendancePercent, sanitizeId, encodeFileToChunks, openBase64Chunks,
@@ -27,8 +27,8 @@ import {
   extractDriveFileId, uploadVideoToDriveBridge, loadRazorpayCheckoutScript, tsMillis,
   generateInviteCode6, installmentStatusInfo, buildPdfChunksFromImages
 } from "./data.js";
-import { renderStudentView, studentDockItems } from "./student-ui.js?v=20";
-import { renderTeacherView, teacherDockItems } from "./teacher-ui.js?v=20";
+import { renderStudentView, studentDockItems } from "./student-ui.js?v=23";
+import { renderTeacherView, teacherDockItems } from "./teacher-ui.js?v=23";
 import { renderParentView, parentDockItems } from "./parent-ui.js?v=20";
 import {
   renderActivePopupOverlay, todayDayId, safeParseJsonArray, formatRemainingSeconds
@@ -45,7 +45,7 @@ import {
   renderSolveDoubtModal, renderAddQuestionModal, renderImportQuestionsCsvModal,
   renderPrintPaperModal, renderAbsentAlertsSummaryModal,
   renderUploadPracticePdfModal, renderMessagingGatewayModal
-} from "./modals.js?v=16";
+} from "./modals.js?v=23";
 import {
   renderQuizEditorModal, renderQuizResultsModal,
   decodeQuizQuestions, gradeQuizQuestions, quizDeadlineMillis, formatQuizCountdown
@@ -362,13 +362,25 @@ function renderOnboardingScreen() {
           </div>
           <form class="col" id="form-onboarding">
             <input class="auth-field" name="displayName" required minlength="2" maxlength="100" placeholder="Full Name" value="${esc(state.user?.displayName || "")}" />
-            <select class="auth-field" name="branch">
-              ${Object.keys(BRANCHES).map((k) => `<option value="${k}" style="color:#000">${esc(branchLabel(k, false))}</option>`).join("")}
-            </select>
             ${isTeacher ? `
+              <div>
+                <label class="field-label" style="margin-bottom:6px">Branches (select 1 or more)</label>
+                <div class="stream-check-grid" data-min-one="teacherBranches">
+                  ${Object.keys(BRANCHES).map((k, idx) => `
+                    <label class="stream-check-pill">
+                      <input type="checkbox" name="teacherBranches" value="${k}" ${idx === 0 ? "checked" : ""} />
+                      <span>${esc(branchLabel(k))}</span>
+                    </label>
+                  `).join("")}
+                </div>
+              </div>
               <input class="auth-field" name="subjects" maxlength="200" placeholder="Subjects taught (e.g., Mathematics, Physics)" />
               <p class="auth-sub" style="font-size:12px">${state.isMainAdmin ? "Verified Admin detected — instant access enabled." : `New faculty accounts require Owner Admin approval (${esc(MAIN_ADMIN_EMAIL)}).`}</p>
-            ` : isParent ? `
+            ` : `
+              <select class="auth-field" name="branch">
+                ${Object.keys(BRANCHES).map((k) => `<option value="${k}" style="color:#000">${esc(branchLabel(k, false))}</option>`).join("")}
+              </select>
+            `}${isTeacher ? "" : isParent ? `
               <input class="auth-field" name="parentPhone" required minlength="10" maxlength="20" placeholder="Parent Phone (10+ digits)" />
               <input class="auth-field" name="childHint" maxlength="200" placeholder="Child's name / roll number / email (Optional)" />
               <p class="auth-sub" style="font-size:12px">Your Parent Portal is strictly read-only. An academy admin will link your child's profile after setup.</p>
@@ -614,7 +626,7 @@ function render() {
             <div class="sb-avatar">${esc(initial)}</div>
             <div style="min-width:0;flex:1">
               <div style="font-weight:700;font-size:13px" class="truncate">${esc(state.profile.displayName || "User")}</div>
-              <div style="font-size:11px" class="subtle truncate">${esc(branchLabel(state.profile.branch))}</div>
+              <div style="font-size:11px" class="subtle truncate">${esc(isTeacher ? branchesLabel(state.profile) : branchLabel(state.profile.branch))}</div>
             </div>
           </div>
           <div class="grid-2">
@@ -628,7 +640,7 @@ function render() {
         <header class="desktop-topbar">
           <div class="topbar-title-wrap">
             <h2>${esc(pageHeading(isTeacher, activeTab, isParent))}</h2>
-            <span class="subtle">${esc(branchLabel(state.profile.branch, false))} • Synced live with Android & iOS</span>
+            <span class="subtle">${esc(isTeacher ? branchesLabel(state.profile, false) : branchLabel(state.profile.branch, false))} • Synced live with Android & iOS</span>
           </div>
           ${isTeacher && state.isMainAdmin ? `<input class="topbar-search" id="global-stu-search" placeholder="Quick search student…" value="${esc(state.dirSearch || "")}" />` : ""}
           <div class="row">
@@ -1805,7 +1817,13 @@ document.addEventListener("click", async (e) => {
       await updateDoc(doc(db, "users", uid), { roleStatus: status, updatedAt: serverTimestamp() });
       if (status === "APPROVED") {
         const t = state.teacherRequests.find((x) => x.uid === uid);
-        if (t) await setDoc(doc(db, "facultyDirectory", uid), { uid, displayName: t.displayName, subjects: t.subjects || "", branch: t.branch || "GGC", active: true, updatedAt: serverTimestamp() });
+        if (t) {
+          const tBranches = profileBranches(t);
+          await setDoc(doc(db, "facultyDirectory", uid), {
+            uid, displayName: t.displayName, subjects: t.subjects || "",
+            branch: tBranches[0], branches: tBranches, active: true, updatedAt: serverTimestamp()
+          });
+        }
       }
       toast(`Faculty ${status.toLowerCase()}.`); return;
     }
@@ -2524,6 +2542,15 @@ document.addEventListener("change", (e) => {
         allBox.checked = true;
       }
     }
+  } else if (e.target.name === "teacherBranches" && e.target.type === "checkbox") {
+    const container = e.target.closest(".stream-check-grid");
+    if (container && !e.target.checked) {
+      const boxes = [...container.querySelectorAll('input[name="teacherBranches"]')];
+      if (!boxes.some((b) => b.checked)) {
+        e.target.checked = true;
+        toast("At least one branch must remain selected.");
+      }
+    }
   }
 });
 document.addEventListener("input", (e) => {
@@ -2591,15 +2618,22 @@ document.addEventListener("submit", async (e) => {
       const isParent = state.onboardRole === "PARENT";
       const name = g("displayName"), branch = g("branch") || "GGC";
       if (isTeacher) {
+        const selectedBranches = [...form.querySelectorAll('input[name="teacherBranches"]:checked')]
+          .map((el) => el.value)
+          .filter((b) => b in BRANCHES);
+        if (selectedBranches.length === 0) { toast("Please select at least one branch."); return; }
+        const primaryBranch = selectedBranches[0];
         const roleStatus = state.isMainAdmin ? "APPROVED" : "PENDING";
         await setDoc(doc(db, "users", state.user.uid), {
           uid: state.user.uid, role: "TEACHER", roleStatus, displayName: name,
-          email: state.user.email || "", branch, subjects: g("subjects"),
+          email: state.user.email || "", branch: primaryBranch, branches: selectedBranches,
+          subjects: g("subjects"),
           profileComplete: true, alertsEnabled: true, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
         });
         if (roleStatus === "APPROVED") {
           await setDoc(doc(db, "facultyDirectory", state.user.uid), {
-            uid: state.user.uid, displayName: name, subjects: g("subjects"), branch, active: true, updatedAt: serverTimestamp()
+            uid: state.user.uid, displayName: name, subjects: g("subjects"),
+            branch: primaryBranch, branches: selectedBranches, active: true, updatedAt: serverTimestamp()
           });
         }
         toast(roleStatus === "APPROVED" ? "Faculty portal ready!" : "Request submitted for Admin approval.");
@@ -2787,9 +2821,18 @@ document.addEventListener("submit", async (e) => {
     }
 
     if (form.id === "form-edit-teacher-profile") {
-      const displayName = g("displayName"), branch = g("branch"), subjects = g("subjects");
-      await updateDoc(doc(db, "users", state.user.uid), { displayName, branch, subjects, updatedAt: serverTimestamp() });
-      await setDoc(doc(db, "facultyDirectory", state.user.uid), { uid: state.user.uid, displayName, branch, subjects, active: true, updatedAt: serverTimestamp() });
+      const displayName = g("displayName"), subjects = g("subjects");
+      const selectedBranches = [...form.querySelectorAll('input[name="teacherBranches"]:checked')]
+        .map((el) => el.value)
+        .filter((b) => b in BRANCHES);
+      if (selectedBranches.length === 0) { toast("Please select at least one branch."); return; }
+      const primaryBranch = selectedBranches[0];
+      await updateDoc(doc(db, "users", state.user.uid), {
+        displayName, branch: primaryBranch, branches: selectedBranches, subjects, updatedAt: serverTimestamp()
+      });
+      await setDoc(doc(db, "facultyDirectory", state.user.uid), {
+        uid: state.user.uid, displayName, branch: primaryBranch, branches: selectedBranches, subjects, active: true, updatedAt: serverTimestamp()
+      });
       state.modal = null; renderModal(); toast("Profile & faculty directory updated."); return;
     }
 

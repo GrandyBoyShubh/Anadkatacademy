@@ -90,6 +90,13 @@ service cloud.firestore {
       return branch in ['GGC', 'GOTA', 'NEW_RANIP'];
     }
 
+    function isValidBranchList(branches) {
+      return branches is list &&
+        branches.size() >= 1 &&
+        branches.size() <= 3 &&
+        branches.hasOnly(['GGC', 'GOTA', 'NEW_RANIP']);
+    }
+
     function isValidTimestamp(ts) {
       return ts is timestamp && ts <= request.time;
     }
@@ -121,6 +128,7 @@ service cloud.firestore {
         (!( 'grade' in data ) || (data.grade is int && data.grade >= 6 && data.grade <= 12)) &&
         (!( 'stream' in data ) || isValidStream(data.stream)) &&
         (!( 'branch' in data ) || isValidBranch(data.branch)) &&
+        (!( 'branches' in data ) || (data.role == 'TEACHER' && isValidBranchList(data.branches))) &&
         isValidOptionalString(data, 'rollNumber', 30) &&
         isValidOptionalString(data, 'subjects', 200) &&
         isValidOptionalString(data, 'childHint', 200) &&
@@ -427,6 +435,7 @@ service cloud.firestore {
         data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 100 &&
         isValidOptionalString(data, 'subjects', 200) &&
         (!( 'branch' in data ) || isValidBranch(data.branch)) &&
+        (!( 'branches' in data ) || isValidBranchList(data.branches)) &&
         data.active is bool &&
         isValidTimestamp(data.updatedAt);
     }
@@ -481,7 +490,7 @@ service cloud.firestore {
         request.auth.uid == userId &&
         incoming().uid == request.auth.uid &&
         incoming().keys().hasAll(['uid', 'role', 'roleStatus', 'displayName', 'profileComplete', 'alertsEnabled', 'createdAt', 'updatedAt']) &&
-        incoming().keys().hasOnly(['uid', 'role', 'roleStatus', 'displayName', 'email', 'studentPhone', 'parentPhone', 'address', 'board', 'grade', 'stream', 'branch', 'rollNumber', 'subjects', 'childHint', 'linkedStudentIds', 'linkedStudentOwnerUids', 'profileComplete', 'alertsEnabled', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'role', 'roleStatus', 'displayName', 'email', 'studentPhone', 'parentPhone', 'address', 'board', 'grade', 'stream', 'branch', 'branches', 'rollNumber', 'subjects', 'childHint', 'linkedStudentIds', 'linkedStudentOwnerUids', 'profileComplete', 'alertsEnabled', 'createdAt', 'updatedAt']) &&
         isValidUserProfile(incoming()) &&
         (
           (incoming().role == 'STUDENT' && incoming().roleStatus == 'APPROVED' && !('linkedStudentIds' in incoming()) && !('linkedStudentOwnerUids' in incoming())) ||
@@ -499,7 +508,7 @@ service cloud.firestore {
           (
             request.auth.uid == userId &&
             incoming().roleStatus == existing().roleStatus &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'studentPhone', 'parentPhone', 'address', 'board', 'grade', 'stream', 'branch', 'rollNumber', 'subjects', 'childHint', 'profileComplete', 'alertsEnabled', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'studentPhone', 'parentPhone', 'address', 'board', 'grade', 'stream', 'branch', 'branches', 'rollNumber', 'subjects', 'childHint', 'profileComplete', 'alertsEnabled', 'updatedAt'])
           ) ||
           (
             isMainAdmin() &&
@@ -928,7 +937,7 @@ service cloud.firestore {
       allow get, list: if isSignedIn();
       allow create, update: if isValidId(teacherUid) &&
         incoming().keys().hasAll(['uid', 'displayName', 'active', 'updatedAt']) &&
-        incoming().keys().hasOnly(['uid', 'displayName', 'subjects', 'branch', 'active', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'displayName', 'subjects', 'branch', 'branches', 'active', 'updatedAt']) &&
         isValidFacultyDirectory(incoming()) &&
         incoming().uid == teacherUid &&
         (

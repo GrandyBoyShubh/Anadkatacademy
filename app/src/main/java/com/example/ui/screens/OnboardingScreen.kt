@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
@@ -77,7 +78,7 @@ fun OnboardingScreen(
     batches: List<AcademyBatch>,
     busy: Boolean,
     errorMessage: String?,
-    onSaveTeacher: (name: String, phone: String, subjects: String, branch: AcademyBranch) -> Unit,
+    onSaveTeacher: (name: String, phone: String, subjects: String, branches: List<AcademyBranch>) -> Unit,
     onSaveStudent: (
         fullName: String,
         studentPhone: String,
@@ -101,6 +102,7 @@ fun OnboardingScreen(
 ) {
     var selectedRole by remember { mutableStateOf(UserRole.STUDENT) }
     var selectedBranch by remember { mutableStateOf(AcademyBranch.GGC) }
+    var selectedTeacherBranches by remember { mutableStateOf(setOf(AcademyBranch.GGC)) }
 
     // Common & Teacher fields
     var fullName by remember { mutableStateOf(defaultDisplayName) }
@@ -238,25 +240,69 @@ fun OnboardingScreen(
                     )
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Branch *", style = MaterialTheme.typography.labelLarge)
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            AcademyBranch.entries.forEach { branch ->
-                                FilterChip(
-                                    selected = selectedBranch == branch,
-                                    onClick = { selectedBranch = branch },
-                                    label = { Text(branch.shortLabel) },
-                                    modifier = Modifier.testTag("onboarding_branch_${branch.name.lowercase()}")
-                                )
+                        if (selectedRole == UserRole.TEACHER) {
+                            Text("Branches (select 1 or more) *", style = MaterialTheme.typography.labelLarge)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AcademyBranch.entries.forEach { branch ->
+                                    val isSelected = branch in selectedTeacherBranches
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = {
+                                            selectedTeacherBranches = if (isSelected) {
+                                                if (selectedTeacherBranches.size > 1) {
+                                                    selectedTeacherBranches - branch
+                                                } else {
+                                                    selectedTeacherBranches
+                                                }
+                                            } else {
+                                                selectedTeacherBranches + branch
+                                            }
+                                            validationError = null
+                                        },
+                                        leadingIcon = if (isSelected) {
+                                            {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
+                                        } else null,
+                                        label = { Text(branch.shortLabel) },
+                                        modifier = Modifier.testTag("onboarding_branch_${branch.name.lowercase()}")
+                                    )
+                                }
                             }
+                            val orderedTeacherBranches = AcademyBranch.entries.filter { it in selectedTeacherBranches }
+                            Text(
+                                text = "Selected (${orderedTeacherBranches.size}): ${orderedTeacherBranches.joinToString(", ") { it.label }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Text("Branch *", style = MaterialTheme.typography.labelLarge)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AcademyBranch.entries.forEach { branch ->
+                                    FilterChip(
+                                        selected = selectedBranch == branch,
+                                        onClick = { selectedBranch = branch },
+                                        label = { Text(branch.shortLabel) },
+                                        modifier = Modifier.testTag("onboarding_branch_${branch.name.lowercase()}")
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "${selectedBranch.label} • ${selectedBranch.badgeLabel}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
-                        Text(
-                            text = "${selectedBranch.label} • ${selectedBranch.badgeLabel}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
 
                     if (selectedRole == UserRole.TEACHER) {
@@ -481,7 +527,12 @@ fun OnboardingScreen(
                                 return@Button
                             }
                             if (selectedRole == UserRole.TEACHER) {
-                                onSaveTeacher(fullName, teacherPhone, teacherSubjects, selectedBranch)
+                                val orderedBranches = AcademyBranch.entries.filter { it in selectedTeacherBranches }
+                                if (orderedBranches.isEmpty()) {
+                                    validationError = "Please select at least one branch."
+                                    return@Button
+                                }
+                                onSaveTeacher(fullName, teacherPhone, teacherSubjects, orderedBranches)
                             } else if (selectedRole == UserRole.PARENT) {
                                 if (!AcademyFormat.isValidPhone(parentPhone)) {
                                     validationError = "Please enter a valid 10-digit parent mobile number."

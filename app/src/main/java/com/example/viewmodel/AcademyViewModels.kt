@@ -110,14 +110,14 @@ class ProfileViewModel(
         fullName: String,
         phone: String,
         subjects: String,
-        branch: AcademyBranch = AcademyBranch.GGC,
+        branches: List<AcademyBranch> = listOf(AcademyBranch.GGC),
         isUpdate: Boolean,
         isApprovedAdmin: Boolean = false,
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
             _busy.value = true
-            val result = repository.saveTeacherProfile(fullName, phone, subjects, branch, isUpdate, isApprovedAdmin)
+            val result = repository.saveTeacherProfile(fullName, phone, subjects, branches, isUpdate, isApprovedAdmin)
             _busy.value = false
             result.onSuccess {
                 _feedback.value = if (isUpdate) "Profile updated." else "Request submitted."
@@ -444,7 +444,7 @@ class TeacherViewModel(
         displayName: String,
         phone: String,
         subjects: String,
-        branch: AcademyBranch,
+        branches: List<AcademyBranch>,
         onSuccess: () -> Unit
     ) {
         viewModelScope.launch {
@@ -453,7 +453,7 @@ class TeacherViewModel(
                 fullName = displayName,
                 phone = phone,
                 subjects = subjects,
-                branch = branch,
+                branches = branches,
                 isUpdate = true,
                 isApprovedAdmin = isMainAdmin
             ).onSuccess {
@@ -944,7 +944,7 @@ class TeacherViewModel(
                 uid = profile.uid,
                 displayName = profile.displayName,
                 subjects = profile.subjects,
-                branch = profile.branchEnum,
+                branches = profile.branchesEnum,
                 active = true
             )
         }

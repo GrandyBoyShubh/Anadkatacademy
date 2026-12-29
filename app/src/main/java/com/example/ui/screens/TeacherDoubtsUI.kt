@@ -392,7 +392,7 @@ fun StudentAskTeacherScreen(
                                             subtitle = buildString {
                                                 if (teacher.subjects.isNotBlank()) append(teacher.subjects)
                                                 else append(selectedSubject)
-                                                append(" • ${teacher.branchEnum.shortLabel}")
+                                                append(" • ${teacher.branchesShortLabel}")
                                             },
                                             selected = isSelected,
                                             onClick = {
@@ -973,7 +973,7 @@ private fun matchesTeacherBranchAndSubject(doubt: TeacherDoubt, profile: UserPro
         .split(',', '/', ';', '&', '\n')
         .map { normalizeSubjectKey(it) }
         .filter { it.isNotEmpty() }
-    val sameBranch = doubt.branchEnum == profile.branchEnum
+    val sameBranch = doubt.branchEnum in profile.branchesEnum
     val subjectMatches = mySubjects.isNotEmpty() && normalizeSubjectKey(doubt.subject) in mySubjects
     return sameBranch && (subjectMatches || mySubjects.isEmpty() || doubt.teacherUid == ANY_TEACHER_UID)
 }
@@ -1061,7 +1061,7 @@ fun TeacherDoubtsInboxTab(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Student Doubts Inbox", style = MaterialTheme.typography.headlineLarge)
                 Text(
-                    "Prioritizing ${profile.branchEnum.shortLabel}${if (profile.subjects.isNotBlank()) " • ${profile.subjects}" else ""}. Reply with a Solution PDF or Academy Video.",
+                    "Prioritizing ${profile.branchesShortLabel}${if (profile.subjects.isNotBlank()) " • ${profile.subjects}" else ""}. Reply with a Solution PDF or Academy Video.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

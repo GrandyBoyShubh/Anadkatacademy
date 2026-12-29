@@ -1483,14 +1483,60 @@ test("Faculty directory and student-to-teacher doubts with PDF chunks enforce ze
     })
   );
 
-  // Approved teacher publishes own PII-free facultyDirectory entry
+  // Approved teacher publishes own PII-free facultyDirectory entry with multiple branches
   await assertSucceeds(
     teacher.collection("facultyDirectory").doc(TEACHER_UID).set({
       uid: TEACHER_UID,
       displayName: "Mit Sir",
       subjects: "Mathematics, Physics",
       branch: "GGC",
+      branches: ["GGC", "GOTA"],
       active: true,
+      updatedAt: pastTime(),
+    })
+  );
+
+  // Reject empty or invalid branch list in facultyDirectory
+  await assertFails(
+    teacher.collection("facultyDirectory").doc(TEACHER_UID).set({
+      uid: TEACHER_UID,
+      displayName: "Mit Sir",
+      subjects: "Mathematics, Physics",
+      branch: "GGC",
+      branches: [],
+      active: true,
+      updatedAt: pastTime(),
+    })
+  );
+  await assertFails(
+    teacher.collection("facultyDirectory").doc(TEACHER_UID).set({
+      uid: TEACHER_UID,
+      displayName: "Mit Sir",
+      subjects: "Mathematics, Physics",
+      branch: "GGC",
+      branches: ["GGC", "INVALID_BRANCH"],
+      active: true,
+      updatedAt: pastTime(),
+    })
+  );
+
+  // Approved teacher can update own user profile with multiple branches
+  await assertSucceeds(
+    teacher.collection("users").doc(TEACHER_UID).update({
+      branch: "GOTA",
+      branches: ["GOTA", "NEW_RANIP"],
+      updatedAt: pastTime(),
+    })
+  );
+  await assertFails(
+    teacher.collection("users").doc(TEACHER_UID).update({
+      branches: [],
+      updatedAt: pastTime(),
+    })
+  );
+  await assertFails(
+    studentA.collection("users").doc(STUDENT_A_UID).update({
+      branches: ["GGC", "GOTA"],
       updatedAt: pastTime(),
     })
   );

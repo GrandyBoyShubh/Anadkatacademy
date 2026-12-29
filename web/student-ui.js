@@ -1,6 +1,6 @@
 import {
   BRANCHES, BOARDS, SUBJECT_SUGGESTIONS,
-  esc, safeHttpUrl, branchLabel, streamLabel, batchDisplayLabel,
+  esc, safeHttpUrl, branchLabel, branchesLabel, streamLabel, batchDisplayLabel,
   formatInr, formatDisplayDate, formatTimestamp, formatFileSize,
   formatCountdown, computeGradeLabel, attendancePercent,
   renderDonutSvg, renderLineChartSvg, tsMillis, matchesStreamTarget,
@@ -532,7 +532,7 @@ function renderAskTeacherScreen(state) {
           <label class="field-label">Send To Teacher</label>
           <select class="select" name="teacherUid">
             <option value="ANY|Any Available Teacher">Any Available Teacher (${esc(branchLabel(profile.branch))})</option>
-            ${matchedTeachers.map((t) => `<option value="${esc(t.uid)}|${esc(t.displayName)}">${esc(t.displayName)} • ${esc(branchLabel(t.branch))}</option>`).join("")}
+            ${matchedTeachers.map((t) => `<option value="${esc(t.uid)}|${esc(t.displayName)}">${esc(t.displayName)} • ${esc(branchesLabel(t))}</option>`).join("")}
           </select>
         </div>
       </div>

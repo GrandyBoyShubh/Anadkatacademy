@@ -1,7 +1,7 @@
 import {
   BRANCHES, BOARDS, STREAMS, SENIOR_STREAMS, SUBJECT_SUGGESTIONS, QUESTION_SECTIONS, QUESTION_SOURCES,
   MAIN_ADMIN_EMAIL, isHiddenDevAdminEmail,
-  esc, branchLabel, boardLabel, streamLabel, displayStreamFor, seniorStreamOrNull, batchDisplayLabel,
+  esc, branchLabel, branchesLabel, boardLabel, streamLabel, displayStreamFor, seniorStreamOrNull, batchDisplayLabel,
   sectionMeta, sourceMeta, formatInr, formatDisplayDate, formatTimestamp,
   formatFileSize, formatCountdown, attendancePercent,
   matchesTeacherBranchAndSubject, todayIso, renderBarChartSvg, tsMillis,
@@ -290,7 +290,7 @@ export function renderTeacherView(state) {
     return `
       <div class="page-header">
         <div class="page-header-title">${esc(profile.displayName || "Account & Settings")}</div>
-        <div class="page-header-sub">${isPrimaryAdmin ? "Owner Admin" : isMainAdmin ? "Co-Admin" : "Faculty"} • ${esc(branchLabel(profile.branch, false))}</div>
+        <div class="page-header-sub">${isPrimaryAdmin ? "Owner Admin" : isMainAdmin ? "Co-Admin" : "Faculty"} • ${esc(branchesLabel(profile, false))}</div>
       </div>
 
       ${isMainAdmin ? `

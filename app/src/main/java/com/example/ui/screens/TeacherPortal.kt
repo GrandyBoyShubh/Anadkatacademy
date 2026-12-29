@@ -223,7 +223,7 @@ fun TeacherPortal(
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
 
-    LaunchedEffect(profile.uid, profile.displayName, profile.subjects, profile.branch) {
+    LaunchedEffect(profile.uid, profile.displayName, profile.subjects, profile.branch, profile.branches) {
         viewModel.syncOwnFacultyDirectory(profile)
     }
 
@@ -1696,8 +1696,8 @@ fun TeacherPortal(
             profile = profile,
             busy = busy,
             onDismiss = { showEditProfile = false },
-            onSave = { name, phone, subjects, branch ->
-                viewModel.updateOwnTeacherProfile(name, phone, subjects, branch) {
+            onSave = { name, phone, subjects, branches ->
+                viewModel.updateOwnTeacherProfile(name, phone, subjects, branches) {
                     showEditProfile = false
                 }
             }
@@ -3211,7 +3211,7 @@ private fun MainAdminApprovalCard(
                                 )
                             }
                             Text(
-                                text = "Branch: ${teacher.branchEnum.shortLabel}",
+                                text = "${if (teacher.branchesEnum.size > 1) "Branches" else "Branch"}: ${teacher.branchesShortLabel}",
                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                 color = AcademyTheme.semantic.goldAccent
                             )
@@ -3291,6 +3291,11 @@ private fun MainAdminApprovalCard(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                Text(
+                                    text = "${if (teacher.branchesEnum.size > 1) "Branches" else "Branch"}: ${teacher.branchesShortLabel}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AcademyTheme.semantic.goldAccent
+                                )
                             }
                             if (isAlreadyAdmin) {
                                 StatusPill(

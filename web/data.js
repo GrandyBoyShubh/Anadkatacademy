@@ -114,6 +114,18 @@ export function branchLabel(code, short = true) {
   return short ? b.shortLabel : b.label;
 }
 
+export function profileBranches(entity) {
+  const raw = Array.isArray(entity?.branches) ? entity.branches : [];
+  const valid = [...new Set(raw.map((b) => String(b || "").trim().toUpperCase()).filter((b) => b in BRANCHES))];
+  if (valid.length > 0) return valid;
+  const fallback = String(entity?.branch || "GGC").trim().toUpperCase();
+  return [fallback in BRANCHES ? fallback : "GGC"];
+}
+
+export function branchesLabel(entity, short = true) {
+  return profileBranches(entity).map((code) => branchLabel(code, short)).join(", ");
+}
+
 export function boardLabel(code) {
   return (BOARDS.find((b) => b.id === code) || BOARDS[0]).label;
 }
@@ -419,7 +431,7 @@ export function loadRazorpayCheckoutScript() {
 export function matchesTeacherBranchAndSubject(doubt, profile) {
   if (!doubt) return false;
   if (doubt.teacherUid && doubt.teacherUid === profile.uid) return true;
-  const branchOk = !doubt.branch || doubt.branch === (profile.branch || "GGC");
+  const branchOk = !doubt.branch || profileBranches(profile).includes(doubt.branch);
   const mySubjects = String(profile.subjects || "")
     .split(/[,/;\n]/)
     .map((s) => s.trim().toLowerCase())

@@ -770,7 +770,7 @@ fun TeacherHomeDashboard(
         item {
             Column(modifier = Modifier.fillMaxWidth()) {
                 AcademyHeroBanner(
-                    eyebrow = "Faculty Portal • ${profile.branchEnum.shortLabel}",
+                    eyebrow = "Faculty Portal • ${profile.branchesShortLabel}",
                     title = "Welcome, ${profile.displayName.substringBefore(" ").ifBlank { "Teacher" }}",
                     subtitle = "${todaySlot.fullLabel} • ${todayClasses.size} class${if (todayClasses.size == 1) "" else "es"} scheduled today",
                     extraBottomPadding = 26.dp,
@@ -1164,7 +1164,7 @@ fun TeacherMoreHub(
             Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
                 Text("More", style = MaterialTheme.typography.headlineLarge)
                 Text(
-                    "${profile.displayName} • ${profile.branchEnum.shortLabel} Faculty",
+                    "${profile.displayName} • ${profile.branchesShortLabel} Faculty",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

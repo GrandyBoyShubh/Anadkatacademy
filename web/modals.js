@@ -2,7 +2,7 @@
 // Every dynamic string is escaped with esc().
 import {
   BRANCHES, BOARDS, STREAMS, SENIOR_STREAMS, SUBJECT_SUGGESTIONS, QUESTION_SECTIONS, QUESTION_SOURCES,
-  streamsForGrade, esc, branchLabel, streamLabel, batchDisplayLabel,
+  streamsForGrade, esc, branchLabel, profileBranches, streamLabel, batchDisplayLabel,
   formatInr, formatDisplayDate, formatTimestamp, formatCountdown,
   attendancePercent, todayIso, driveDirectStreamUrl, drivePreviewUrl,
   extractDriveFileId, installmentStatusInfo, tsMillis
@@ -261,18 +261,24 @@ export function renderEditStudentModal(stu) {
 }
 
 export function renderEditTeacherProfileModal(profile) {
+  const assigned = profileBranches(profile);
   return modalShell("Faculty Profile & Subjects", `
-    <p class="subtle">Students see your name, branch, and subjects inside Ask a Teacher.</p>
+    <p class="subtle">Students see your name, assigned branches, and subjects inside Ask a Teacher.</p>
     <form class="col-lg" id="form-edit-teacher-profile">
       <div>
         <label class="field-label">Display Name</label>
         <input class="input" name="displayName" required minlength="2" maxlength="100" value="${esc(profile.displayName)}" />
       </div>
       <div>
-        <label class="field-label">Primary Branch</label>
-        <select class="select" name="branch">
-          ${Object.keys(BRANCHES).map((k) => `<option value="${k}" ${(profile.branch || "GGC") === k ? "selected" : ""}>${esc(branchLabel(k, false))}</option>`).join("")}
-        </select>
+        <label class="field-label">Branches (select 1 or more)</label>
+        <div class="stream-check-grid" data-min-one="teacherBranches">
+          ${Object.keys(BRANCHES).map((k) => `
+            <label class="stream-check-pill">
+              <input type="checkbox" name="teacherBranches" value="${k}" ${assigned.includes(k) ? "checked" : ""} />
+              <span>${esc(branchLabel(k, false))}</span>
+            </label>
+          `).join("")}
+        </div>
       </div>
       <div>
         <label class="field-label">Subjects Taught (comma-separated)</label>

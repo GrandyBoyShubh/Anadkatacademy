@@ -1,7 +1,7 @@
 // Full Android-parity Admin & Teacher feature modules for MIT Sir's Anadkat Academy Web PWA
 // Pure SVG iconography via icons.js — zero emojis.
 import {
-  BRANCHES, BOARDS, SENIOR_STREAMS, esc, branchLabel, streamLabel,
+  BRANCHES, BOARDS, SENIOR_STREAMS, esc, branchLabel, branchesLabel, streamLabel,
   batchDisplayLabel, formatDisplayDate, formatTimestamp, formatFileSize,
   tsMillis, renderBarChartSvg
 } from "./data.js";
@@ -127,7 +127,7 @@ export function renderAdminInboxScreen(state) {
       <div class="card col">
         ${pendingTeachers.map((t) => `
           <div class="row-between wrap list-row">
-            <div><strong>${esc(t.displayName)}</strong><div class="subtle">${esc(t.email)} • ${esc(branchLabel(t.branch))}</div></div>
+            <div><strong>${esc(t.displayName)}</strong><div class="subtle">${esc(t.email)} • ${esc(branchesLabel(t))}</div></div>
             <div class="row">
               <button class="btn btn-sm" data-act="approve-teacher" data-uid="${esc(t.uid)}">Approve</button>
               <button class="btn btn-outline btn-sm" data-act="reject-teacher" data-uid="${esc(t.uid)}">Reject</button>

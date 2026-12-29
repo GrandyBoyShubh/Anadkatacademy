@@ -264,9 +264,9 @@ private fun AuthenticatedAcademyShell(
                     batches = (batchesState as? UiState.Success)?.data.orEmpty(),
                     busy = profileBusy,
                     errorMessage = profileFeedback,
-                    onSaveTeacher = { name, phone, subjects, branch ->
+                    onSaveTeacher = { name, phone, subjects, branches ->
                         profileViewModel.saveTeacher(
-                            name, phone, subjects, branch,
+                            name, phone, subjects, branches,
                             isUpdate = profile != null,
                             isApprovedAdmin = isMainAdmin
                         )

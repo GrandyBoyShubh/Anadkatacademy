@@ -17,6 +17,7 @@
         "grade": { "type": "integer", "description": "Class level 6 to 12." },
         "stream": { "type": "string", "enum": ["FOUNDATION", "SCIENCE", "COMMERCE", "HUMANITIES"] },
         "branch": { "type": "string", "enum": ["GGC", "GOTA", "NEW_RANIP"] },
+        "branches": { "type": "array", "items": { "type": "string", "enum": ["GGC", "GOTA", "NEW_RANIP"] }, "description": "One or more assigned branches for TEACHER accounts." },
         "rollNumber": { "type": "string" },
         "subjects": { "type": "string" },
         "profileComplete": { "type": "boolean" },

@@ -86,7 +86,7 @@ class AcademyRepository(private val db: FirebaseFirestore) {
         fullName: String,
         phone: String,
         subjects: String,
-        branch: AcademyBranch = AcademyBranch.GGC,
+        branches: List<AcademyBranch> = listOf(AcademyBranch.GGC),
         isUpdate: Boolean,
         isApprovedAdmin: Boolean = false
     ): Result<Unit> {
@@ -96,13 +96,16 @@ class AcademyRepository(private val db: FirebaseFirestore) {
             path = "users/$uid"
             val trimmedName = fullName.trim()
             require(trimmedName.length in 2..100) { "Full name must be 2 to 100 characters." }
+            val normalizedBranches = branches.distinct().ifEmpty { listOf(AcademyBranch.GGC) }
+            val primaryBranch = normalizedBranches.first()
 
             val docRef = db.collection("users").document(uid)
             val data = mutableMapOf<String, Any>(
                 "displayName" to trimmedName,
                 "email" to (auth.currentUser?.email ?: "").take(150),
                 "subjects" to subjects.trim().take(200),
-                "branch" to branch.name,
+                "branch" to primaryBranch.name,
+                "branches" to normalizedBranches.map { it.name },
                 "profileComplete" to true,
                 "alertsEnabled" to true,
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -134,7 +137,7 @@ class AcademyRepository(private val db: FirebaseFirestore) {
                         uid = uid,
                         displayName = trimmedName,
                         subjects = subjects.trim().take(200),
-                        branch = branch,
+                        branches = normalizedBranches,
                         active = true
                     )
                 }
@@ -289,11 +292,20 @@ class AcademyRepository(private val db: FirebaseFirestore) {
                 val snap = userRef.get().await()
                 val name = snap.getString("displayName").orEmpty().trim()
                 if (name.length >= 2) {
+                    val primaryBranch = AcademyBranch.fromRaw(snap.getString("branch"))
+                    val parsedBranches = (snap.get("branches") as? List<*>)
+                        ?.mapNotNull { raw ->
+                            val s = raw as? String ?: return@mapNotNull null
+                            AcademyBranch.entries.firstOrNull { it.name.equals(s, ignoreCase = true) }
+                        }
+                        ?.distinct()
+                        ?.takeIf { it.isNotEmpty() }
+                        ?: listOf(primaryBranch)
                     syncFacultyDirectoryEntry(
                         uid = targetUid,
                         displayName = name,
                         subjects = snap.getString("subjects").orEmpty(),
-                        branch = AcademyBranch.fromRaw(snap.getString("branch")),
+                        branches = parsedBranches,
                         active = (status == RoleStatus.APPROVED)
                     )
                 }
@@ -1943,7 +1955,7 @@ class AcademyRepository(private val db: FirebaseFirestore) {
         uid: String,
         displayName: String,
         subjects: String,
-        branch: AcademyBranch,
+        branches: List<AcademyBranch>,
         active: Boolean = true
     ): Result<Unit> {
         val safeUid = uid.trim()
@@ -1951,6 +1963,8 @@ class AcademyRepository(private val db: FirebaseFirestore) {
         if (safeUid.isBlank() || cleanName.length < 2) {
             return Result.success(Unit)
         }
+        val normalizedBranches = branches.distinct().ifEmpty { listOf(AcademyBranch.GGC) }
+        val primaryBranch = normalizedBranches.first()
         val path = "facultyDirectory/$safeUid"
         return try {
             requireUserId()
@@ -1958,7 +1972,8 @@ class AcademyRepository(private val db: FirebaseFirestore) {
                 "uid" to safeUid,
                 "displayName" to cleanName,
                 "subjects" to subjects.trim().take(200),
-                "branch" to branch.name,
+                "branch" to primaryBranch.name,
+                "branches" to normalizedBranches.map { it.name },
                 "active" to active,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
