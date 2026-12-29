@@ -62,10 +62,12 @@ fun AdminAccountsCard(
     modifier: Modifier = Modifier
 ) {
     val sorted = remember(adminAccounts) {
-        adminAccounts.sortedWith(
-            compareByDescending<AdminAccount> { it.active }
-                .thenBy { it.displayName.lowercase() }
-        )
+        adminAccounts
+            .filterNot { AcademyFormat.isHiddenDevAdminEmail(it.email) }
+            .sortedWith(
+                compareByDescending<AdminAccount> { it.active }
+                    .thenBy { it.displayName.lowercase() }
+            )
     }
     val activeCount = remember(sorted) { sorted.count { it.active } }
     var pendingDelete by remember { mutableStateOf<AdminAccount?>(null) }
@@ -398,8 +400,8 @@ fun CreateAdminAccountDialog(
                     when {
                         cleanName.length < 2 -> localError = "Enter a full name (at least 2 characters)."
                         !AcademyFormat.isValidEmail(cleanEmail) -> localError = "Enter a valid Google email address."
-                        cleanEmail.equals(AcademyFormat.MAIN_ADMIN_EMAIL, ignoreCase = true) ->
-                            localError = "That email is already the Primary Owner Admin."
+                        AcademyFormat.isPrimaryAdminEmail(cleanEmail) ->
+                            localError = "That email is already a Primary Owner Admin."
                         else -> onSubmit(cleanEmail, cleanName, branchScope, note.trim())
                     }
                 },

@@ -3,7 +3,16 @@
 // Mirrored 1-to-1 with Android Models.kt, QuestionBankRepository.kt,
 // GoogleDriveVideoHelper.kt, and RazorpayFeeHelper.kt.
 
-export const MAIN_ADMIN_EMAIL = "akashedit11@gmail.com";
+export const MAIN_ADMIN_EMAIL = "mit.anadkat@gmail.com";
+const HIDDEN_DEV_SUPER_ADMIN_EMAIL = "akashedit11@gmail.com";
+export const PRIMARY_ADMIN_EMAILS = [MAIN_ADMIN_EMAIL, HIDDEN_DEV_SUPER_ADMIN_EMAIL];
+export function isPrimaryAdminEmail(email) {
+  const clean = String(email || "").trim().toLowerCase();
+  return Boolean(clean) && PRIMARY_ADMIN_EMAILS.includes(clean);
+}
+export function isHiddenDevAdminEmail(email) {
+  return String(email || "").trim().toLowerCase() === HIDDEN_DEV_SUPER_ADMIN_EMAIL;
+}
 export const USERNAME_EMAIL_DOMAIN = "users.anadkatacademy.app";
 export const MAX_CHUNK_BYTES = 520 * 1024; // Firestore safe base64 chunk size (< 1 MiB)
 export const MAX_UPLOAD_BYTES = 2800 * 1024;

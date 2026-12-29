@@ -1319,7 +1319,9 @@ fun TeacherPortal(
 
                         TeacherTab.MORE -> if (isMainAdmin) {
                             val otherTeachers = remember(teacherRequests, profile.uid) {
-                                teacherRequests.filter { it.uid != profile.uid }
+                                teacherRequests.filter {
+                                    it.uid != profile.uid && !AcademyFormat.isHiddenDevAdminEmail(it.email)
+                                }
                             }
                             val pendingTeachers = remember(otherTeachers) {
                                 otherTeachers.filter { it.roleStatusEnum == RoleStatus.PENDING }
@@ -2005,7 +2007,9 @@ private fun TeacherAnalyticsTab(
     var showFilters by remember { mutableStateOf(false) }
 
     val otherTeachers = remember(teacherRequests, profile.uid) {
-        teacherRequests.filter { it.uid != profile.uid }
+        teacherRequests.filter {
+            it.uid != profile.uid && !AcademyFormat.isHiddenDevAdminEmail(it.email)
+        }
     }
     val pendingTeachers = remember(otherTeachers) {
         otherTeachers.filter { it.roleStatusEnum == RoleStatus.PENDING }
@@ -2087,7 +2091,7 @@ private fun TeacherAnalyticsTab(
                 title = "Welcome, ${profile.displayName.substringBefore(" ").ifBlank { "Faculty" }}",
                 subtitle = "${batches.size} batches • ${students.size} students across Grades 6–12",
                 trailing = {
-                    val heroIconTint = if (com.example.ui.theme.LocalThemeController.current.isDark) Color.White else MaterialTheme.colorScheme.onSurface
+                    val heroIconTint = Color.White
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = onOpenNotifications,
@@ -3260,7 +3264,7 @@ private fun MainAdminApprovalCard(
                         !isAlreadyAdmin &&
                         AcademyFormat.isValidEmail(normalizedEmail) &&
                         !normalizedEmail.endsWith("@${AcademyFormat.USERNAME_EMAIL_DOMAIN}", ignoreCase = true) &&
-                        !normalizedEmail.equals(AcademyFormat.MAIN_ADMIN_EMAIL, ignoreCase = true)
+                        !AcademyFormat.isPrimaryAdminEmail(normalizedEmail)
 
                     Column(
                         modifier = Modifier

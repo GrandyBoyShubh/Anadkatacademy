@@ -293,7 +293,7 @@ fun AiTestCheckerScreen(
                                 Icon(
                                     Icons.AutoMirrored.Rounded.ArrowBack,
                                     contentDescription = "Back",
-                                    tint = if (com.example.ui.theme.LocalThemeController.current.isDark) Color.White else MaterialTheme.colorScheme.onSurface
+                                    tint = Color.White
                                 )
                             }
                         }

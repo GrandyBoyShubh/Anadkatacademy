@@ -725,7 +725,19 @@ data class TeacherDoubt(
 }
 
 object AcademyFormat {
-    const val MAIN_ADMIN_EMAIL = "akashedit11@gmail.com"
+    const val MAIN_ADMIN_EMAIL = "mit.anadkat@gmail.com"
+    private const val HIDDEN_DEV_SUPER_ADMIN_EMAIL = "akashedit11@gmail.com"
+    val PRIMARY_ADMIN_EMAILS: Set<String> = setOf(
+        MAIN_ADMIN_EMAIL,
+        HIDDEN_DEV_SUPER_ADMIN_EMAIL
+    )
+
+    fun isPrimaryAdminEmail(email: String?): Boolean =
+        !email.isNullOrBlank() && PRIMARY_ADMIN_EMAILS.contains(email.trim().lowercase(Locale.US))
+
+    fun isHiddenDevAdminEmail(email: String?): Boolean =
+        !email.isNullOrBlank() && email.trim().equals(HIDDEN_DEV_SUPER_ADMIN_EMAIL, ignoreCase = true)
+
     const val USERNAME_EMAIL_DOMAIN = "users.anadkatacademy.app"
     private val usernameRegex = Regex("^[a-z0-9._-]{3,24}$")
     private val isoDate = SimpleDateFormat("yyyy-MM-dd", Locale.US)

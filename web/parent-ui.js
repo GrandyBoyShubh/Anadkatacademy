@@ -141,22 +141,22 @@ export function renderParentView(state) {
 
       ${switcherHtml}
 
-      <div class="grid-3">
-        <div class="card clickable" data-act="parent-go" data-tab="ACADEMICS" data-sub="ATTENDANCE">
+      <div class="stat-strip">
+        <button type="button" class="stat-cell clickable" data-act="parent-go" data-tab="ACADEMICS" data-sub="ATTENDANCE">
           <div class="kpi-label"><span class="kpi-dot" style="background:var(--success)"></span>Attendance</div>
           <div class="kpi-value">${(Number(child.attendanceTotal) || 0) === 0 ? "—" : `${attPct}%`}</div>
           <div class="subtle">${Number(child.attendancePresent) || 0}/${Number(child.attendanceTotal) || 0}</div>
-        </div>
-        <div class="card clickable" data-act="parent-go" data-tab="ACADEMICS" data-sub="RESULTS">
+        </button>
+        <button type="button" class="stat-cell clickable" data-act="parent-go" data-tab="ACADEMICS" data-sub="RESULTS">
           <div class="kpi-label"><span class="kpi-dot" style="background:var(--info)"></span>Avg Score</div>
           <div class="kpi-value">${results.length ? `${avgScore}%` : "—"}</div>
           <div class="subtle">${results.length} test(s)</div>
-        </div>
-        <div class="card clickable" data-nav="FINANCE">
+        </button>
+        <button type="button" class="stat-cell clickable" data-nav="FINANCE">
           <div class="kpi-label"><span class="kpi-dot" style="background:${pendingFee > 0 ? "var(--warning)" : "var(--success)"}"></span>Fee Due</div>
           <div class="kpi-value">${esc(formatInr(pendingFee))}</div>
           <div class="subtle">${pendingFee > 0 ? "Pending" : "Clear"}</div>
-        </div>
+        </button>
       </div>
 
       ${pHubHeader("Instant Absent Alerts", "Live notifications when attendance is saved")}
@@ -166,12 +166,15 @@ export function renderParentView(state) {
           : absentAlerts.slice(0, 3).map((a) => pHubRow({ icon: svgIcon("alertTriangle", 18), title: a.title || "Attendance Alert", subText: a.message || "", highlight: true, attrs: `data-act="parent-go" data-tab="MORE" data-sub="ALERTS"` })).join("")}
       </div>
 
-      ${pHubHeader("Today's Timetable", "Scheduled lectures")}
-      <div class="hub-list">
-        ${todaySlots.length === 0
-          ? pHubRow({ icon: svgIcon("calendar", 18), title: "No classes scheduled today", subText: "Tap to view full weekly timetable", attrs: `data-act="parent-go" data-tab="ACADEMICS" data-sub="TIMETABLE"` })
-          : todaySlots.map((s) => pHubRow({ icon: svgIcon("clock", 18), title: s.subject, subText: `${s.startTime} – ${s.endTime}${s.teacherName ? ` • ${s.teacherName}` : ""}`, attrs: `data-act="parent-go" data-tab="ACADEMICS" data-sub="TIMETABLE"` })).join("")}
-      </div>
+      ${pHubHeader("Today's Classes", "Swipe or tap for weekly timetable")}
+      ${todaySlots.length === 0
+        ? `<div class="hub-list">${pHubRow({ icon: svgIcon("calendar", 18), title: "No classes scheduled today", subText: "Tap to view full weekly timetable", attrs: `data-act="parent-go" data-tab="ACADEMICS" data-sub="TIMETABLE"` })}</div>`
+        : `<div class="schedule-strip">${todaySlots.map((s) => `
+            <button type="button" class="schedule-card" data-act="parent-go" data-tab="ACADEMICS" data-sub="TIMETABLE">
+              <span class="schedule-time">${esc(s.startTime)} – ${esc(s.endTime)}</span>
+              <span class="schedule-subject">${esc(s.subject)}</span>
+              <span class="schedule-meta">${esc(s.teacherName || "Scheduled lecture")}</span>
+            </button>`).join("")}</div>`}
 
       ${pHubHeader("Latest Announcements")}
       <div class="hub-list">
@@ -242,10 +245,9 @@ export function renderParentView(state) {
     }
 
     return `
-      <div class="hero-card">
-        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>Read-Only Academics</span></div>
-        <div class="hero-title">Academics</div>
-        <div class="hero-subtitle">${esc(child.fullName)} • ${esc(branchLabel(child.branch, false))}</div>
+      <div class="page-header">
+        <div class="page-header-title">Academics</div>
+        <div class="page-header-sub">${esc(child.fullName)} • ${esc(branchLabel(child.branch, false))}</div>
       </div>
       ${switcherHtml}
       ${pHubHeader("Daily Tracking")}
@@ -264,16 +266,15 @@ export function renderParentView(state) {
   if (tab === "FINANCE") {
     const payments = [...(state.payments || [])].sort((a, b) => tsMillis(b.paidAt) - tsMillis(a.paidAt));
     return `
-      <div class="hero-card">
-        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>Read-Only Fee Ledger</span></div>
-        <div class="hero-title">Fees & Receipts</div>
-        <div class="hero-subtitle">${esc(child.fullName)} • ${esc(child.feeStatus || "PENDING")}</div>
+      <div class="page-header">
+        <div class="page-header-title">Fees & Receipts</div>
+        <div class="page-header-sub">${esc(child.fullName)} • ${esc(child.feeStatus || "PENDING")}</div>
       </div>
       ${switcherHtml}
-      <div class="grid-3">
-        <div class="card"><div class="kpi-label">Total Fee</div><div class="kpi-value">${esc(formatInr(child.totalAnnualFee || 0))}</div></div>
-        <div class="card"><div class="kpi-label">Paid</div><div class="kpi-value" style="color:var(--success)">${esc(formatInr(child.paidFee || 0))}</div></div>
-        <div class="card"><div class="kpi-label">Balance</div><div class="kpi-value" style="color:${pendingFee > 0 ? "var(--warning)" : "var(--success)"}">${esc(formatInr(pendingFee))}</div></div>
+      <div class="stat-strip">
+        <div class="stat-cell"><div class="kpi-label">Total Fee</div><div class="kpi-value">${esc(formatInr(child.totalAnnualFee || 0))}</div></div>
+        <div class="stat-cell"><div class="kpi-label">Paid</div><div class="kpi-value" style="color:var(--success)">${esc(formatInr(child.paidFee || 0))}</div></div>
+        <div class="stat-cell"><div class="kpi-label">Balance</div><div class="kpi-value" style="color:${pendingFee > 0 ? "var(--warning)" : "var(--success)"}">${esc(formatInr(pendingFee))}</div></div>
       </div>
       ${(state.feeInstallments || []).length > 0 ? `
         ${pHubHeader(`Installment Schedule (${state.feeInstallments.length})`)}
@@ -324,10 +325,9 @@ export function renderParentView(state) {
   }
 
   return `
-    <div class="hero-card">
-      <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>Parent / Guardian (Read-Only)</span></div>
-      <div class="hero-title">${esc(state.profile.displayName || "Parent")}</div>
-      <div class="hero-subtitle">Linked to ${children.length} child${children.length === 1 ? "" : "ren"}</div>
+    <div class="page-header">
+      <div class="page-header-title">${esc(state.profile.displayName || "Parent")}</div>
+      <div class="page-header-sub">Parent / Guardian (Read-Only) • Linked to ${children.length} child${children.length === 1 ? "" : "ren"}</div>
     </div>
     ${pHubHeader("Requests & Notices")}
     <div class="hub-list">

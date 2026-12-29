@@ -27,6 +27,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -114,18 +117,25 @@ import com.example.data.TestResult
 import com.example.data.TimetableSlot
 import com.example.data.UiState
 import com.example.data.UserProfile
+import androidx.compose.foundation.lazy.LazyRow
 import com.example.ui.components.AcademyCard
 import com.example.ui.components.AcademyFloatingDock
 import com.example.ui.components.AcademyHeroBanner
 import com.example.ui.components.AcademyModernRail
 import com.example.ui.components.AttendanceDonutRing
+import com.example.ui.components.DynamicReveal
+import com.example.ui.components.DynamicStatStrip
 import com.example.ui.components.ErrorNoticeCard
 import com.example.ui.components.FloatingDockItem
+import com.example.ui.components.HubGroupCard
+import com.example.ui.components.HubRowDivider
 import com.example.ui.components.HubRowItem
 import com.example.ui.components.HubSectionHeader
 import com.example.ui.components.HubSubScreenBackBar
 import com.example.ui.components.KpiMetricCard
+import com.example.ui.components.StatMetricItem
 import com.example.ui.components.StatusPill
+import com.example.ui.components.TimetableCarouselCard
 import com.example.ui.components.academyGlassDialogContainerColor
 import com.example.ui.components.academyGlassFilterChipBorder
 import com.example.ui.components.academyGlassFilterChipColors
@@ -444,11 +454,12 @@ private fun ParentAwaitingLinkScreen(
                     subtitle = "Your account is approved. An academy admin will link your child's student profile shortly.",
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            ThemeModeIconButton()
+                            ThemeModeIconButton(tint = Color.White)
                             IconButton(onClick = onSignOut) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.Logout,
-                                    contentDescription = "Sign out"
+                                    contentDescription = "Sign out",
+                                    tint = Color.White
                                 )
                             }
                         }
@@ -685,137 +696,194 @@ private fun ParentHomeTab(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            AcademyHeroBanner(
-                eyebrow = "Parent View (Read-Only) • $childLabel",
-                title = "Namaste, ${profile.displayName.substringBefore(" ").ifBlank { "Parent" }}",
-                subtitle = "Tracking ${selectedChild.fullName}${if (selectedChild.rollNumber.isNotBlank()) " • Roll #${selectedChild.rollNumber}" else ""}",
-                trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ThemeModeIconButton()
-                        AttendanceDonutRing(percentage = selectedChild.attendancePercent, size = 54.dp)
+            val totalFee = selectedChild.totalAnnualFee.coerceAtLeast(1L)
+            val paidRatio = if (selectedChild.totalAnnualFee <= 0L) 1f else (selectedChild.paidFee.toFloat() / totalFee.toFloat()).coerceIn(0.08f, 1f)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                AcademyHeroBanner(
+                    eyebrow = "Parent View (Read-Only) • $childLabel",
+                    title = "Namaste, ${profile.displayName.substringBefore(" ").ifBlank { "Parent" }}",
+                    subtitle = "Tracking ${selectedChild.fullName}${if (selectedChild.rollNumber.isNotBlank()) " • Roll #${selectedChild.rollNumber}" else ""}",
+                    extraBottomPadding = 26.dp,
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ThemeModeIconButton(tint = Color.White)
+                            AttendanceDonutRing(
+                                percentage = selectedChild.attendancePercent,
+                                size = 54.dp,
+                                trackColor = Color.White.copy(alpha = 0.22f),
+                                textColor = Color.White
+                            )
+                        }
+                    }
+                )
+                if (children.size > 1) {
+                    Spacer(Modifier.height(10.dp))
+                    ChildSwitcherRow(children, selectedChild, onSelectChild)
+                    Spacer(Modifier.height(6.dp))
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(2f)
+                        .padding(horizontal = 10.dp)
+                        .then(
+                            if (children.size <= 1) {
+                                Modifier.layout { measurable, constraints ->
+                                    val placeable = measurable.measure(constraints)
+                                    val overlapPx = 28.dp.roundToPx()
+                                    layout(placeable.width, (placeable.height - overlapPx).coerceAtLeast(0)) {
+                                        placeable.placeRelative(0, -overlapPx)
+                                    }
+                                }
+                            } else Modifier
+                        )
+                ) {
+                    DynamicReveal(index = 1) {
+                        DynamicStatStrip(
+                            items = listOf(
+                                StatMetricItem(
+                                    label = "Attendance",
+                                    value = if (selectedChild.attendanceTotal == 0L) "—" else "${selectedChild.attendancePercent}%",
+                                    caption = "${selectedChild.attendancePresent}/${selectedChild.attendanceTotal}",
+                                    accent = AcademyTheme.semantic.success,
+                                    progress = if (selectedChild.attendanceTotal == 0L) 0.12f else selectedChild.attendancePercent / 100f,
+                                    onClick = onOpenAttendance
+                                ),
+                                StatMetricItem(
+                                    label = "Avg Score",
+                                    value = if (results.isEmpty()) "—" else "$avgScore%",
+                                    caption = "${results.size} test${if (results.size == 1) "" else "s"}",
+                                    accent = AcademyTheme.semantic.info,
+                                    progress = if (results.isEmpty()) 0.12f else avgScore / 100f
+                                ),
+                                StatMetricItem(
+                                    label = "Fee Due",
+                                    value = AcademyFormat.formatInr(pendingFee),
+                                    caption = if (pendingFee <= 0L) "Clear" else "Pending",
+                                    accent = if (pendingFee > 0L) AcademyTheme.semantic.warning else AcademyTheme.semantic.success,
+                                    progress = paidRatio,
+                                    onClick = onOpenFinance
+                                )
+                            )
+                        )
                     }
                 }
-            )
-        }
-
-        if (children.size > 1) {
-            item { ChildSwitcherRow(children, selectedChild, onSelectChild) }
-        }
-
-        item {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KpiMetricCard(
-                    label = "Attendance",
-                    value = if (selectedChild.attendanceTotal == 0L) "—" else "${selectedChild.attendancePercent}%",
-                    caption = "${selectedChild.attendancePresent}/${selectedChild.attendanceTotal}",
-                    icon = Icons.Rounded.EventAvailable,
-                    accent = AcademyTheme.semantic.success,
-                    accentContainer = AcademyTheme.semantic.successContainer,
-                    modifier = Modifier.weight(1f)
-                )
-                KpiMetricCard(
-                    label = "Avg Score",
-                    value = if (results.isEmpty()) "—" else "$avgScore%",
-                    caption = "${results.size} test${if (results.size == 1) "" else "s"}",
-                    icon = Icons.Rounded.AutoGraph,
-                    accent = AcademyTheme.semantic.info,
-                    accentContainer = AcademyTheme.semantic.infoContainer,
-                    modifier = Modifier.weight(1f)
-                )
-                KpiMetricCard(
-                    label = "Fee Due",
-                    value = AcademyFormat.formatInr(pendingFee),
-                    caption = if (pendingFee <= 0L) "Clear" else "Pending",
-                    icon = Icons.Rounded.Payments,
-                    accent = if (pendingFee > 0L) AcademyTheme.semantic.warning else AcademyTheme.semantic.success,
-                    accentContainer = if (pendingFee > 0L) AcademyTheme.semantic.warningContainer else AcademyTheme.semantic.successContainer,
-                    modifier = Modifier.weight(1f)
-                )
             }
         }
 
         // Instant Absent Alerts strip
-        item { HubSectionHeader("Instant Absent Alerts", subtitle = "Live attendance notifications") }
         item {
-            if (absentAlerts.isEmpty()) {
-                HubRowItem(
-                    icon = Icons.Rounded.CheckCircle,
-                    title = "No recent absent alerts",
-                    subtitle = "Attendance alerts will appear here immediately when saved.",
-                    onClick = onOpenAttendance
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    absentAlerts.take(3).forEach { alert ->
+            DynamicReveal(index = 2) {
+                HubSectionHeader("Instant Absent Alerts", subtitle = "Live attendance notifications")
+            }
+        }
+        item {
+            DynamicReveal(index = 3) {
+                HubGroupCard {
+                    if (absentAlerts.isEmpty()) {
                         HubRowItem(
-                            icon = Icons.Rounded.WarningAmber,
-                            title = alert.title.ifBlank { "Attendance Alert" },
-                            subtitle = alert.message,
-                            highlightAccent = true,
-                            onClick = onOpenAlerts
+                            icon = Icons.Rounded.CheckCircle,
+                            title = "No recent absent alerts",
+                            subtitle = "Attendance alerts will appear here immediately when saved.",
+                            grouped = true,
+                            onClick = onOpenAttendance
                         )
+                    } else {
+                        absentAlerts.take(3).forEachIndexed { idx, alert ->
+                            HubRowItem(
+                                icon = Icons.Rounded.WarningAmber,
+                                title = alert.title.ifBlank { "Attendance Alert" },
+                                subtitle = alert.message,
+                                highlightAccent = true,
+                                grouped = true,
+                                onClick = onOpenAlerts
+                            )
+                            if (idx < absentAlerts.take(3).lastIndex) HubRowDivider()
+                        }
                     }
                 }
             }
         }
 
-        // Today's Timetable preview
-        item { HubSectionHeader("Today's Timetable (${todaySlot.shortLabel})") }
+        // Horizontal swipeable Today's Timetable preview
         item {
-            if (todayClasses.isEmpty()) {
-                HubRowItem(
-                    icon = Icons.Rounded.Schedule,
-                    title = "No classes scheduled today",
-                    subtitle = "Tap to view full weekly timetable",
-                    onClick = onOpenTimetable
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    todayClasses.forEach { slot ->
+            DynamicReveal(index = 4) {
+                HubSectionHeader("Today's Classes (${todaySlot.shortLabel})")
+            }
+        }
+        item {
+            DynamicReveal(index = 5) {
+                if (todayClasses.isEmpty()) {
+                    HubGroupCard {
                         HubRowItem(
                             icon = Icons.Rounded.Schedule,
-                            title = slot.subject,
-                            subtitle = "${slot.startTime} – ${slot.endTime}${if (slot.teacherName.isNotBlank()) " • ${slot.teacherName}" else ""}",
+                            title = "No classes scheduled today",
+                            subtitle = "Tap to view full weekly timetable",
+                            grouped = true,
                             onClick = onOpenTimetable
                         )
                     }
+                } else {
+                    val slotAccents = listOf(
+                        AcademicAmberBright,
+                        AcademyTheme.semantic.info,
+                        AcademyTheme.semantic.success,
+                        AcademyTheme.semantic.warning
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        itemsIndexed(todayClasses) { idx, slot ->
+                            TimetableCarouselCard(
+                                subject = slot.subject,
+                                timeLabel = "${slot.startTime} – ${slot.endTime}",
+                                meta = slot.teacherName.ifBlank { "Scheduled lecture" },
+                                accentColor = slotAccents[idx % slotAccents.size],
+                                isNext = idx == 0,
+                                onClick = onOpenTimetable
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // Latest 2 Exam Announcements
-        item { HubSectionHeader("Latest Announcements") }
+        // Latest Announcements + Fee balance grouped cleanly
+        item { HubSectionHeader("Updates & Fees") }
         item {
             val latest = updates.take(2)
-            if (latest.isEmpty()) {
-                HubRowItem(
-                    icon = Icons.Rounded.Campaign,
-                    title = "No announcements right now",
-                    subtitle = "Exam updates & notices appear here.",
-                    onClick = onOpenAlerts
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            HubGroupCard {
+                if (latest.isEmpty()) {
+                    HubRowItem(
+                        icon = Icons.Rounded.Campaign,
+                        title = "No announcements right now",
+                        subtitle = "Exam updates & notices appear here.",
+                        grouped = true,
+                        onClick = onOpenAlerts
+                    )
+                } else {
                     latest.forEach { upd ->
                         HubRowItem(
                             icon = Icons.Rounded.Campaign,
                             title = upd.title,
                             subtitle = upd.message,
+                            grouped = true,
                             onClick = onOpenAlerts
                         )
+                        HubRowDivider()
                     }
                 }
+                if (latest.isEmpty()) HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.ReceiptLong,
+                    title = "Fee Balance & Receipts",
+                    subtitle = if (pendingFee <= 0L) "All fees paid" else "Pending balance: ${AcademyFormat.formatInr(pendingFee)}",
+                    highlightAccent = pendingFee > 0L,
+                    grouped = true,
+                    onClick = onOpenFinance
+                )
             }
-        }
-
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.ReceiptLong,
-                title = "Fee Balance & Receipts",
-                subtitle = if (pendingFee <= 0L) "All fees paid" else "Pending balance: ${AcademyFormat.formatInr(pendingFee)}",
-                highlightAccent = pendingFee > 0L,
-                onClick = onOpenFinance
-            )
         }
     }
 }
@@ -875,46 +943,52 @@ private fun ParentAcademicsTab(
         }
         item { HubSectionHeader("Daily Tracking") }
         item {
-            HubRowItem(
-                icon = Icons.Rounded.EventAvailable,
-                title = "Attendance & Absent Alerts",
-                subtitle = "${child.attendancePresent}/${child.attendanceTotal} classes • ${child.attendancePercent}%",
-                badgeCount = absentAlerts.take(9).size,
-                onClick = { onSubViewChange("ATTENDANCE") }
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Schedule,
-                title = "Class Timetable",
-                subtitle = "Weekly schedule for Std ${child.gradeInt} (${child.branchEnum.shortLabel})",
-                onClick = { onSubViewChange("TIMETABLE") }
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.AutoMirrored.Rounded.Assignment,
-                title = "Homework Status",
-                subtitle = "${submissions.size} submitted of ${homework.size} assigned",
-                onClick = { onSubViewChange("HOMEWORK") }
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = Icons.Rounded.EventAvailable,
+                    title = "Attendance & Absent Alerts",
+                    subtitle = "${child.attendancePresent}/${child.attendanceTotal} classes • ${child.attendancePercent}%",
+                    badgeCount = absentAlerts.take(9).size,
+                    grouped = true,
+                    onClick = { onSubViewChange("ATTENDANCE") }
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Schedule,
+                    title = "Class Timetable",
+                    subtitle = "Weekly schedule for Std ${child.gradeInt} (${child.branchEnum.shortLabel})",
+                    grouped = true,
+                    onClick = { onSubViewChange("TIMETABLE") }
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.AutoMirrored.Rounded.Assignment,
+                    title = "Homework Status",
+                    subtitle = "${submissions.size} submitted of ${homework.size} assigned",
+                    grouped = true,
+                    onClick = { onSubViewChange("HOMEWORK") }
+                )
+            }
         }
         item { HubSectionHeader("Tests & Performance") }
         item {
-            HubRowItem(
-                icon = Icons.Rounded.AutoGraph,
-                title = "Test Results & Graphs",
-                subtitle = "${results.size} evaluated test${if (results.size == 1) "" else "s"}",
-                onClick = { onSubViewChange("RESULTS") }
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.FactCheck,
-                title = "Checked Papers",
-                subtitle = "${checkedPapers.size} paper${if (checkedPapers.size == 1) "" else "s"} with practice status",
-                onClick = { onSubViewChange("PAPERS") }
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = Icons.Rounded.AutoGraph,
+                    title = "Test Results & Graphs",
+                    subtitle = "${results.size} evaluated test${if (results.size == 1) "" else "s"}",
+                    grouped = true,
+                    onClick = { onSubViewChange("RESULTS") }
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.FactCheck,
+                    title = "Checked Papers",
+                    subtitle = "${checkedPapers.size} paper${if (checkedPapers.size == 1) "" else "s"} with practice status",
+                    grouped = true,
+                    onClick = { onSubViewChange("PAPERS") }
+                )
+            }
         }
     }
 }
@@ -1490,20 +1564,23 @@ private fun ParentMoreTab(
         }
         item { HubSectionHeader("Requests & Notices") }
         item {
-            HubRowItem(
-                icon = Icons.Rounded.EventBusy,
-                title = "Child Leave Requests",
-                subtitle = "${leaveRequests.size} request${if (leaveRequests.size == 1) "" else "s"} submitted",
-                onClick = { onSubViewChange("LEAVE") }
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.NotificationsActive,
-                title = "Alerts & Announcements",
-                subtitle = "${pushAlerts.size} alert${if (pushAlerts.size == 1) "" else "s"} • ${updates.size} notice${if (updates.size == 1) "" else "s"}",
-                onClick = { onSubViewChange("ALERTS") }
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = Icons.Rounded.EventBusy,
+                    title = "Child Leave Requests",
+                    subtitle = "${leaveRequests.size} request${if (leaveRequests.size == 1) "" else "s"} submitted",
+                    grouped = true,
+                    onClick = { onSubViewChange("LEAVE") }
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.NotificationsActive,
+                    title = "Alerts & Announcements",
+                    subtitle = "${pushAlerts.size} alert${if (pushAlerts.size == 1) "" else "s"} • ${updates.size} notice${if (updates.size == 1) "" else "s"}",
+                    grouped = true,
+                    onClick = { onSubViewChange("ALERTS") }
+                )
+            }
         }
         item { HubSectionHeader("Link Another Child") }
         item {
@@ -1529,38 +1606,43 @@ private fun ParentMoreTab(
         }
         item { HubSectionHeader("Preferences & Account") }
         item {
-            HubRowItem(
-                icon = if (themeController.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                title = if (themeController.isDark) "Dark Mode Active" else "Light Mode Active",
-                subtitle = "Toggle Light / Dark appearance",
-                onClick = themeController.onToggle,
-                trailing = { Switch(checked = themeController.isDark, onCheckedChange = { themeController.onSetDark(it) }) }
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.NotificationsActive,
-                title = "Push Notifications",
-                subtitle = if (profile.alertsEnabled) "Enabled for absent & fee alerts" else "Muted",
-                onClick = { onToggleAlerts(!profile.alertsEnabled) },
-                trailing = { Switch(checked = profile.alertsEnabled, onCheckedChange = onToggleAlerts) }
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Info,
-                title = "About Anadkat Academy",
-                subtitle = "Branches, timings & contact details",
-                onClick = onOpenAbout
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.AutoMirrored.Rounded.Logout,
-                title = "Sign Out",
-                subtitle = profile.email.ifBlank { "Parent Account" },
-                onClick = onSignOut
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = if (themeController.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                    title = if (themeController.isDark) "Dark Mode Active" else "Light Mode Active",
+                    subtitle = "Toggle Light / Dark appearance",
+                    grouped = true,
+                    onClick = themeController.onToggle,
+                    trailing = { Switch(checked = themeController.isDark, onCheckedChange = { themeController.onSetDark(it) }) }
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.NotificationsActive,
+                    title = "Push Notifications",
+                    subtitle = if (profile.alertsEnabled) "Enabled for absent & fee alerts" else "Muted",
+                    grouped = true,
+                    onClick = { onToggleAlerts(!profile.alertsEnabled) },
+                    trailing = { Switch(checked = profile.alertsEnabled, onCheckedChange = onToggleAlerts) }
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Info,
+                    title = "About Anadkat Academy",
+                    subtitle = "Branches, timings & contact details",
+                    grouped = true,
+                    onClick = onOpenAbout
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.AutoMirrored.Rounded.Logout,
+                    title = "Sign Out",
+                    subtitle = profile.email.ifBlank { "Parent Account" },
+                    grouped = true,
+                    iconTintOverride = AcademyTheme.semantic.danger,
+                    iconBgOverride = AcademyTheme.semantic.dangerContainer,
+                    onClick = onSignOut
+                )
+            }
         }
     }
 }

@@ -1,8 +1,5 @@
 package com.example.ui.components
 
-import android.graphics.RenderEffect
-import android.graphics.Shader
-import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,77 +23,69 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.asComposeRenderEffect
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.ui.theme.AcademicAmberBright
 import com.example.ui.theme.AcademyNavy
 import com.example.ui.theme.AcademyNavyDeep
-import com.example.ui.theme.AcademyNavyElevated
 import com.example.ui.theme.LocalThemeController
+import com.example.ui.theme.MidnightBorder
+import com.example.ui.theme.MidnightCard
+import com.example.ui.theme.MidnightCardHigh
+import com.example.ui.theme.ScholarBorder
 import com.example.ui.theme.ScholarSurfaceWhite
 
 /**
- * Single source of truth for the subtle, sober "Liquid Glass" academic surface tokens.
- * Strictly adheres to the 3-color brand palette: Deep Teal (#0C3540), Olive/Lime (#98B22D), White (#FFFFFF).
- *
- * Opacity targets (72–88%) prioritize reading clarity and crisp contrast over the ambient gradient background.
+ * Clean, high-contrast surface tokens:
+ * - Content cards use crisp near-opaque surfaces (98–100%) so text stays razor-sharp.
+ * - Floating chrome (top bar, bottom pill dock, dialogs) uses subtle frosted translucency.
  */
 object AcademyGlassTokens {
     fun surfaceColor(isDark: Boolean, isElevated: Boolean = false): Color = when {
-        isDark && isElevated -> AcademyNavyElevated.copy(alpha = 0.86f)
-        isDark -> AcademyNavy.copy(alpha = 0.78f)
-        isElevated -> ScholarSurfaceWhite.copy(alpha = 0.88f)
-        else -> ScholarSurfaceWhite.copy(alpha = 0.82f)
+        isDark && isElevated -> MidnightCardHigh
+        isDark -> MidnightCard
+        isElevated -> ScholarSurfaceWhite
+        else -> ScholarSurfaceWhite
     }
 
     fun chromeColor(isDark: Boolean): Color =
-        if (isDark) AcademyNavy.copy(alpha = 0.84f) else ScholarSurfaceWhite.copy(alpha = 0.86f)
+        if (isDark) MidnightCard.copy(alpha = 0.94f) else ScholarSurfaceWhite.copy(alpha = 0.94f)
 
     fun topBarColor(isDark: Boolean): Color =
-        if (isDark) AcademyNavyDeep.copy(alpha = 0.80f) else ScholarSurfaceWhite.copy(alpha = 0.82f)
+        if (isDark) MidnightCard.copy(alpha = 0.92f) else ScholarSurfaceWhite.copy(alpha = 0.92f)
 
     fun dialogColor(isDark: Boolean): Color =
-        if (isDark) AcademyNavyElevated.copy(alpha = 0.94f) else ScholarSurfaceWhite.copy(alpha = 0.95f)
+        if (isDark) MidnightCardHigh else ScholarSurfaceWhite
 
     fun borderColor(isDark: Boolean, isElevated: Boolean = false): Color = when {
         isDark && isElevated -> Color.White.copy(alpha = 0.14f)
-        isDark -> Color.White.copy(alpha = 0.10f)
-        isElevated -> AcademyNavy.copy(alpha = 0.10f)
-        else -> AcademyNavy.copy(alpha = 0.08f)
+        isDark -> MidnightBorder
+        isElevated -> Color(0xFFCCD6DC)
+        else -> ScholarBorder
     }
 
-    /**
-     * Very restrained top-edge ambient sheen (no flashy specular glare or corner sweeps).
-     */
     fun subtleWash(isDark: Boolean, isElevated: Boolean = false): Brush {
         val base = surfaceColor(isDark, isElevated)
         val topTint = if (isDark) {
-            Color.White.copy(alpha = if (isElevated) 0.06f else 0.04f)
+            Color.White.copy(alpha = if (isElevated) 0.03f else 0.015f)
         } else {
-            ScholarSurfaceWhite.copy(alpha = if (isElevated) 0.08f else 0.05f)
+            ScholarSurfaceWhite
         }
-        return Brush.verticalGradient(
-            colors = listOf(
-                compositeOver(topTint, base),
-                base
-            )
-        )
+        return Brush.verticalGradient(colors = listOf(compositeOver(topTint, base), base))
     }
 
     fun elevationShadow(isDark: Boolean, isElevated: Boolean): Dp = when {
-        isElevated && isDark -> 8.dp
-        isElevated -> 5.dp
+        isElevated && isDark -> 10.dp
+        isElevated -> 6.dp
         isDark -> 2.dp
-        else -> 1.5.dp
+        else -> 1.dp
     }
 
     fun ambientShadowColor(isDark: Boolean): Color =
-        if (isDark) AcademyNavyDeep.copy(alpha = 0.42f) else AcademyNavy.copy(alpha = 0.08f)
+        if (isDark) Color.Black.copy(alpha = 0.36f) else AcademyNavy.copy(alpha = 0.07f)
 
     fun denseRowColor(isDark: Boolean): Color =
-        if (isDark) AcademyNavyElevated.copy(alpha = 0.90f) else ScholarSurfaceWhite.copy(alpha = 0.94f)
+        if (isDark) MidnightCardHigh else ScholarSurfaceWhite
 
     private fun compositeOver(foreground: Color, background: Color): Color {
         val a = foreground.alpha + background.alpha * (1f - foreground.alpha)
@@ -108,16 +97,9 @@ object AcademyGlassTokens {
     }
 }
 
-/**
- * Reusable Modifier applying a calm, sober Liquid Glass surface finish:
- * - Translucent vertical tint fill (78–88% opacity for high legibility)
- * - Ultra-thin 1.dp hairline border
- * - Restrained ambient shadow (no harsh drop shadows or bright corner glare)
- * - Uses hardware-friendly translucent layering to preserve 60fps in LazyColumn/LazyVerticalGrid
- */
 fun Modifier.academyGlassSurface(
     isElevated: Boolean = false,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 18.dp,
     shape: Shape = RoundedCornerShape(cornerRadius),
     borderStroke: Dp = 1.dp,
     customBackground: Color? = null,
@@ -155,15 +137,14 @@ fun Modifier.academyGlassSurface(
 }
 
 /**
- * Reusable Liquid Glass Card with optional Android 12+ RenderEffect backdrop softening
- * applied strictly to a non-text backing layer (so child text/icons stay razor-sharp).
+ * Clean elevated card surface without wasteful self-blur (razor-sharp edges & smooth 60fps scroll).
  */
 @Composable
 fun AcademyGlassCard(
     modifier: Modifier = Modifier,
     isElevated: Boolean = false,
     cornerRadius: Dp = 20.dp,
-    enableBlurBacking: Boolean = false,
+    @Suppress("UNUSED_PARAMETER") enableBlurBacking: Boolean = false,
     customBorder: Color? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
@@ -171,9 +152,9 @@ fun AcademyGlassCard(
     val isDark = LocalThemeController.current.isDark
     val shape = RoundedCornerShape(cornerRadius)
     val borderColor = customBorder ?: AcademyGlassTokens.borderColor(isDark, isElevated)
-    val shadowDp = if (isElevated) AcademyGlassTokens.elevationShadow(isDark, isElevated = true) else 1.5.dp
+    val shadowDp = if (isElevated) AcademyGlassTokens.elevationShadow(isDark, isElevated = true) else 1.dp
     val shadowTint = AcademyGlassTokens.ambientShadowColor(isDark)
-    val fillBrush = AcademyGlassTokens.subtleWash(isDark, isElevated)
+    val bgColor = if (isElevated) AcademyGlassTokens.chromeColor(isDark) else AcademyGlassTokens.surfaceColor(isDark)
 
     Box(
         modifier = modifier
@@ -185,30 +166,10 @@ fun AcademyGlassCard(
                 clip = false
             )
             .clip(shape)
+            .background(bgColor, shape)
+            .border(BorderStroke(1.dp, borderColor), shape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
-        // Dedicated non-text backing layer so RenderEffect blur (Android 12+) never softens typography
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .then(
-                    if (enableBlurBacking && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        Modifier.graphicsLayer {
-                            renderEffect = RenderEffect
-                                .createBlurEffect(10f, 10f, Shader.TileMode.CLAMP)
-                                .asComposeRenderEffect()
-                        }
-                    } else {
-                        Modifier
-                    }
-                )
-                .background(fillBrush, shape)
-        )
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .border(BorderStroke(1.dp, borderColor), shape)
-        )
         CompositionLocalProvider(
             LocalContentColor provides MaterialTheme.colorScheme.onSurface
         ) {
@@ -217,9 +178,6 @@ fun AcademyGlassCard(
     }
 }
 
-/**
- * Glass-styled TopAppBar colors matching Light/Dark mode parity.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun academyGlassTopAppBarColors(): TopAppBarColors {
@@ -235,18 +193,12 @@ fun academyGlassTopAppBarColors(): TopAppBarColors {
     )
 }
 
-/**
- * Subtle translucent container color for AlertDialogs, ModalBottomSheets, and Admin popups.
- */
 @Composable
 fun academyGlassDialogContainerColor(): Color {
     val isDark = LocalThemeController.current.isDark
     return AcademyGlassTokens.dialogColor(isDark)
 }
 
-/**
- * Sovereign Olive/Lime active highlight paired with frosted translucent unselected chip surface.
- */
 @Composable
 fun academyGlassFilterChipColors(): SelectableChipColors {
     val isDark = LocalThemeController.current.isDark
@@ -260,9 +212,6 @@ fun academyGlassFilterChipColors(): SelectableChipColors {
     )
 }
 
-/**
- * Hairline border for glass filter chips (olive border when selected, ultra-thin hairline otherwise).
- */
 @Composable
 fun academyGlassFilterChipBorder(selected: Boolean): BorderStroke {
     val isDark = LocalThemeController.current.isDark

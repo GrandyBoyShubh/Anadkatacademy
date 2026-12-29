@@ -191,7 +191,7 @@ private fun AuthenticatedAcademyShell(
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val repository = remember(context) { AcademyRepository(context.applicationContext) }
     val featureRepository = remember(context) { FeatureRepository(context.applicationContext) }
-    val isPrimaryAdmin = email.equals(AcademyFormat.MAIN_ADMIN_EMAIL, ignoreCase = true) && emailVerified && isGoogleSignedIn
+    val isPrimaryAdmin = AcademyFormat.isPrimaryAdminEmail(email) && emailVerified && isGoogleSignedIn
 
     val profileViewModel: ProfileViewModel = viewModel(
         key = "profile_${uid}_$isGoogleSignedIn",

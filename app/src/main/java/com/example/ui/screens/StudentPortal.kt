@@ -1137,8 +1137,13 @@ private fun StudentHomeTab(
                 else "${profile.branchEnum.label} • Anadkat Academy",
                 trailing = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        ThemeModeIconButton()
-                        AttendanceDonutRing(percentage = attPct, size = 66.dp)
+                        ThemeModeIconButton(tint = androidx.compose.ui.graphics.Color.White)
+                        AttendanceDonutRing(
+                            percentage = attPct,
+                            size = 66.dp,
+                            trackColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.22f),
+                            textColor = androidx.compose.ui.graphics.Color.White
+                        )
                     }
                 }
             )

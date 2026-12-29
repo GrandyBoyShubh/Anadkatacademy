@@ -113,7 +113,7 @@ class AcademyRepository(private val db: FirebaseFirestore) {
                 docRef.update(data).await()
             } else {
                 val isAdmin = isApprovedAdmin || (
-                    auth.currentUser?.email.equals(AcademyFormat.MAIN_ADMIN_EMAIL, ignoreCase = true) &&
+                    AcademyFormat.isPrimaryAdminEmail(auth.currentUser?.email) &&
                         (auth.currentUser?.isEmailVerified == true)
                     )
                 data["uid"] = uid
@@ -1849,8 +1849,8 @@ class AcademyRepository(private val db: FirebaseFirestore) {
         return try {
             val uid = requireUserId()
             require(AcademyFormat.isValidEmail(normalizedEmail)) { "Enter a valid Google email address." }
-            require(!normalizedEmail.equals(AcademyFormat.MAIN_ADMIN_EMAIL, ignoreCase = true)) {
-                "That email is already the Primary Owner Admin."
+            require(!AcademyFormat.isPrimaryAdminEmail(normalizedEmail)) {
+                "That email is already a Primary Owner Admin."
             }
             val cleanName = displayName.trim()
             require(cleanName.length in 2..100) { "Name must be 2 to 100 characters." }

@@ -16,7 +16,7 @@ import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/
 
 import { FIREBASE_CONFIG, FIRESTORE_DATABASE_ID, isFirebaseConfigured } from "./firebase-config.js";
 import {
-  MAIN_ADMIN_EMAIL, BRANCHES, BOARDS, streamsForGrade,
+  MAIN_ADMIN_EMAIL, isPrimaryAdminEmail, isHiddenDevAdminEmail, BRANCHES, BOARDS, streamsForGrade,
   esc, branchLabel, streamLabel, displayStreamFor, seniorStreamOrNull, batchDisplayLabel,
   normalizeUsername, isValidUsername, usernameToAuthEmail, emailToAdminDocId,
   todayIso, formatInr, formatDisplayDate, computeFeeStatus, computeGradeLabel,
@@ -27,9 +27,9 @@ import {
   extractDriveFileId, uploadVideoToDriveBridge, loadRazorpayCheckoutScript, tsMillis,
   generateInviteCode6, installmentStatusInfo, buildPdfChunksFromImages
 } from "./data.js";
-import { renderStudentView, studentDockItems } from "./student-ui.js?v=16";
-import { renderTeacherView, teacherDockItems } from "./teacher-ui.js?v=16";
-import { renderParentView, parentDockItems } from "./parent-ui.js";
+import { renderStudentView, studentDockItems } from "./student-ui.js?v=20";
+import { renderTeacherView, teacherDockItems } from "./teacher-ui.js?v=20";
+import { renderParentView, parentDockItems } from "./parent-ui.js?v=20";
 import {
   renderActivePopupOverlay, todayDayId, safeParseJsonArray, formatRemainingSeconds
 } from "./student-features.js";
@@ -367,7 +367,7 @@ function renderOnboardingScreen() {
             </select>
             ${isTeacher ? `
               <input class="auth-field" name="subjects" maxlength="200" placeholder="Subjects taught (e.g., Mathematics, Physics)" />
-              <p class="auth-sub" style="font-size:12px">${state.isMainAdmin ? "Verified Admin detected — instant access enabled." : "New faculty accounts require Owner Admin approval."}</p>
+              <p class="auth-sub" style="font-size:12px">${state.isMainAdmin ? "Verified Admin detected — instant access enabled." : `New faculty accounts require Owner Admin approval (${esc(MAIN_ADMIN_EMAIL)}).`}</p>
             ` : isParent ? `
               <input class="auth-field" name="parentPhone" required minlength="10" maxlength="20" placeholder="Parent Phone (10+ digits)" />
               <input class="auth-field" name="childHint" maxlength="200" placeholder="Child's name / roll number / email (Optional)" />
@@ -407,7 +407,7 @@ function renderPendingFacultyScreen(rejected = false) {
           <p class="auth-sub" style="font-size:13.5px">
             ${rejected
               ? "Your faculty request was declined by the Admin. Contact MIT Sir's Anadkat Academy office for assistance."
-              : "Your faculty account is waiting for Owner Admin approval. This page updates automatically the moment you are approved."}
+              : `Your faculty account is waiting for Owner Admin approval (${esc(MAIN_ADMIN_EMAIL)}). This page updates automatically the moment you are approved.`}
           </p>
           <button class="auth-btn-volt" data-act="sign-out">Sign Out</button>
         </div>
@@ -930,7 +930,8 @@ function startDataListeners(user) {
         render();
       });
       safeSub(query(collection(db, "users"), where("role", "==", "TEACHER")), (snap) => {
-        state.teacherRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        state.teacherRequests = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+          .filter((t) => !isHiddenDevAdminEmail(t.email));
         render();
       });
       safeSub(collection(db, "adminInbox"), (snap) => {
@@ -961,7 +962,8 @@ function startDataListeners(user) {
     }
     if (state.isPrimaryAdmin) {
       safeSub(collection(db, "adminAccounts"), (snap) => {
-        state.adminAccounts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        state.adminAccounts = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+          .filter((a) => !isHiddenDevAdminEmail(a.email));
         render();
       });
     }
@@ -1089,7 +1091,7 @@ function startDataListeners(user) {
 }
 
 async function resolveAdminFlags(user) {
-  state.isPrimaryAdmin = isGoogleVerified(user) && user.email.toLowerCase() === MAIN_ADMIN_EMAIL.toLowerCase();
+  state.isPrimaryAdmin = isGoogleVerified(user) && isPrimaryAdminEmail(user.email);
   state.isCoAdmin = false;
   if (!state.isPrimaryAdmin && isGoogleVerified(user)) {
     try {
@@ -2805,7 +2807,7 @@ document.addEventListener("submit", async (e) => {
 
     if (form.id === "form-create-admin") {
       const email = g("email").toLowerCase();
-      if (email === MAIN_ADMIN_EMAIL.toLowerCase()) { toast("That is already the Owner Admin email.", true); return; }
+      if (isPrimaryAdminEmail(email)) { toast("That is already a Primary Owner Admin email.", true); return; }
       await setDoc(doc(db, "adminAccounts", emailToAdminDocId(email)), {
         email, displayName: g("displayName"), branch: g("branch"), note: g("note"),
         active: true, addedByUid: state.user.uid, addedByName: state.profile.displayName,

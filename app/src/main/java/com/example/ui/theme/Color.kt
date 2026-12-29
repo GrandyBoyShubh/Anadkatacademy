@@ -2,59 +2,62 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// MIT Sir's Anadkat Academy — Strict 3-Color Logo Palette
-// Base colors sampled directly from ic_academy_mark.png:
+// MIT Sir's Anadkat Academy — Brand Palette & Accessible Semantic System
+// Brand Anchors (from official academy crest):
 //   1. Deep Petrol Teal : #0C3540
 //   2. Olive Lime Green : #98B22D
 //   3. Pure White       : #FFFFFF
-// All supporting shades/tints below are strictly linear mixes of these 3 colors only.
+//
+// Supporting neutrals and WCAG AA (>= 4.5:1) semantic status colors are tuned
+// separately for Light & Dark modes to maximize readability and visual clarity.
 
-val AcademyNavy = Color(0xFF0C3540)           // Primary Deep Petrol Teal (exact logo color)
-val AcademyNavyDeep = Color(0xFF072128)       // Deepened Petrol Teal (hero gradient / dark canvas)
-val AcademyNavyElevated = Color(0xFF144450)   // Teal + 5% White (elevated dark surface)
-val AcademyNavyLight = Color(0xFF2E515B)      // Teal + 14% White (hairline highlight dark)
+val AcademyNavy = Color(0xFF0C3540)           // Primary Deep Petrol Teal (brand anchor)
+val AcademyNavyDeep = Color(0xFF071C22)       // Deep midnight petrol (dark canvas / on-lime ink)
+val AcademyNavyElevated = Color(0xFF143B46)   // Elevated dark surface (nested cards / hover)
+val AcademyNavyLight = Color(0xFF235260)      // Dark hairline highlight border
 
-val AcademicAmber = Color(0xFF6E841A)         // Accessible Olive Green on light surfaces (Olive + Teal)
-val AcademicAmberBright = Color(0xFF98B22D)   // Exact Logo Olive Lime Green (active highlights / FAB)
-val AcademicAmberSoft = Color(0xFFF1F5E3)     // White + 12% Olive tint container
-val AcademicAmberDark = Color(0xFF4F6211)     // Deep Olive text (Olive + Teal)
+val AcademicAmber = Color(0xFF5D7315)         // Accessible Olive accent on light surfaces (AA)
+val AcademicAmberBright = Color(0xFF98B22D)   // Exact Logo Olive Lime Green (primary CTA / active pill)
+val AcademicAmberSoft = Color(0xFFEFF4DC)     // Soft Olive tint container (light)
+val AcademicAmberDark = Color(0xFF3F4F0C)     // Deep Olive text on light tint containers
 
-val ScholarIvory = Color(0xFFF5F7F7)          // White + 4% Teal airy canvas
-val ScholarSurfaceWhite = Color(0xFFFFFFFF)   // Pure White (exact logo color)
-val ScholarSurfaceMuted = Color(0xFFEDF1F2)   // White + 7% Teal muted surface
-val ScholarBorder = Color(0xFFD5DFE1)         // White + 17% Teal crisp hairline border
+// Light Theme Surfaces — Crisp, Calm, High-Contrast Editorial Canvas
+val ScholarIvory = Color(0xFFF4F6F8)          // Clean airy light canvas (zero muddy cast)
+val ScholarSurfaceWhite = Color(0xFFFFFFFF)   // Crisp pure white elevated cards
+val ScholarSurfaceMuted = Color(0xFFEDF1F4)   // Subtle recessed input / row fill
+val ScholarBorder = Color(0xFFDCE3E7)         // Clean hairline border
 
-val InkPrimary = Color(0xFF0C3540)            // Deep Petrol Teal primary ink
-val InkSecondary = Color(0xFF47656E)          // Teal @ 72% over White
-val InkMuted = Color(0xFF6D868C)              // Teal @ 56% over White
+val InkPrimary = Color(0xFF0C2A33)            // Crisp high-contrast primary ink (~13:1 on white)
+val InkSecondary = Color(0xFF425C64)          // Comfortable secondary ink (~6.8:1 on white)
+val InkMuted = Color(0xFF637B82)              // Legible muted captions (~4.6:1 on white)
 
-// Dark Theme Surfaces (Deep Petrol Teal Studio — strictly Teal + Olive + White)
-val MidnightCanvas = Color(0xFF072128)        // Deepened Petrol Teal canvas
-val MidnightCard = Color(0xFF0C3540)          // Exact Logo Deep Petrol Teal card
-val MidnightCardHigh = Color(0xFF144450)      // Teal + 5% White raised card
-val MidnightBorder = Color(0xFF264C56)        // Teal + 11% White hairline border
-val MidnightInk = Color(0xFFFFFFFF)           // Pure White primary ink
-val MidnightInkSecondary = Color(0xFFC2CFD2)  // White @ 76% over Teal
+// Dark Theme Surfaces — Cleanly Stepped Deep Slate-Teal Studio
+val MidnightCanvas = Color(0xFF071C22)        // Deep calm canvas
+val MidnightCard = Color(0xFF0E2D36)          // Distinct primary card surface
+val MidnightCardHigh = Color(0xFF143B46)      // Raised inner / nested card surface
+val MidnightBorder = Color(0xFF1F4E5A)        // Crisp subtle hairline border
+val MidnightInk = Color(0xFFF4F8F9)           // Soft crisp white (no harsh halation)
+val MidnightInkSecondary = Color(0xFFBDD0D6)  // Very legible secondary text (~9.4:1 on card)
 
-// Status Semantics — Strictly Derived from Teal (#0C3540), Olive (#98B22D) & White (#FFFFFF)
-// Success / Paid / Present / Solved -> Olive Lime Green family
-val ScholarEmerald = Color(0xFF566B12)        // Accessible Deep Olive
-val ScholarEmeraldContainer = Color(0xFFF1F5E3)
-val ScholarEmeraldDark = Color(0xFF98B22D)    // Exact Logo Olive
-val ScholarEmeraldDarkContainer = Color(0xFF254C3D)
+// Semantic Status Colors — Distinct, Accessible, Harmonized with Brand Teal/Olive
+// Success / Paid / Present / Solved
+val ScholarEmerald = Color(0xFF0E7C53)
+val ScholarEmeraldContainer = Color(0xFFE5F5EE)
+val ScholarEmeraldDark = Color(0xFF52D1A0)
+val ScholarEmeraldDarkContainer = Color(0xFF103A2E)
 
-// Warning / Pending / Late -> Harmonized Olive-Teal Blend (same blend seen on logo edges)
-val ScholarWarning = Color(0xFF4C6B32)        // Mid Olive-Teal blend
-val ScholarWarningContainer = Color(0xFFECEFE5)
-val ScholarWarningDark = Color(0xFFB5C868)    // Soft Light Olive (Olive + 28% White)
-val ScholarWarningDarkContainer = Color(0xFF1D443E)
+// Warning / Pending / Late / Due Soon
+val ScholarWarning = Color(0xFFA65E00)
+val ScholarWarningContainer = Color(0xFFFFF3DD)
+val ScholarWarningDark = Color(0xFFF6BE58)
+val ScholarWarningDarkContainer = Color(0xFF3A2B11)
 
-// Error / Absent / Due -> High-contrast Solid Deep Petrol Teal (no red!)
-val ScholarCrimson = Color(0xFF0C3540)
-val ScholarCrimsonContainer = Color(0xFFDCE4E6)
-val ScholarCrimsonDark = Color(0xFFFFFFFF)
-val ScholarCrimsonDarkContainer = Color(0xFF264C56)
+// Danger / Absent / Overdue / Error
+val ScholarCrimson = Color(0xFFC43333)
+val ScholarCrimsonContainer = Color(0xFFFDEBEB)
+val ScholarCrimsonDark = Color(0xFFFF8686)
+val ScholarCrimsonDarkContainer = Color(0xFF421E22)
 
-// Info / Active / Primary Signal -> Deep Petrol Teal family
-val ScholarIndigo = Color(0xFF0C3540)
-val ScholarIndigoContainer = Color(0xFFE6ECEE)
+// Info / Notices / Active Reference
+val ScholarIndigo = Color(0xFF1A6396)
+val ScholarIndigoContainer = Color(0xFFE7F2FA)

@@ -129,28 +129,28 @@ export function renderStudentView(state) {
           <button class="btn btn-sm" data-act="req-notif">Enable Alerts</button>
         </div>` : ""}
 
-      <div class="grid-3">
-        <div class="card clickable" data-nav="ATTENDANCE">
+      <div class="stat-strip">
+        <button type="button" class="stat-cell clickable" data-nav="ATTENDANCE">
           <div class="kpi-label"><span class="kpi-dot" style="background:var(--success)"></span>Attendance</div>
           <div class="kpi-value">${(Number(student?.attendanceTotal) || 0) === 0 ? "—" : `${attPct}%`}</div>
           <div class="subtle">${Number(student?.attendancePresent) || 0}/${Number(student?.attendanceTotal) || 0}</div>
-        </div>
-        <div class="card clickable" data-nav="STUDY" data-sub="RESULTS">
+        </button>
+        <button type="button" class="stat-cell clickable" data-nav="STUDY" data-sub="RESULTS">
           <div class="kpi-label"><span class="kpi-dot" style="background:var(--info)"></span>Avg Score</div>
           <div class="kpi-value">${results.length ? `${avgScore}%` : "—"}</div>
           <div class="subtle">${results.length} test(s)</div>
-        </div>
-        <div class="card clickable" data-nav="FEES">
+        </button>
+        <button type="button" class="stat-cell clickable" data-nav="FEES">
           <div class="kpi-label"><span class="kpi-dot" style="background:${pendingFee > 0 ? "var(--warning)" : "var(--success)"}"></span>Fee Due</div>
           <div class="kpi-value">${esc(formatInr(pendingFee))}</div>
           <div class="subtle">${pendingFee > 0 ? "Pending" : "Clear"}</div>
-        </div>
+        </button>
       </div>
 
       ${sHubHeader("Upcoming Deadlines", "Homework PDFs & timed lecture quizzes")}
       <div class="hub-list">
         ${pendingPdfCount === 0 && openQuizCount === 0
-          ? `<div class="card row-between"><span class="subtle">You're all caught up right now.</span><span class="pill pill-success">Clear</span></div>`
+          ? `<div class="hub-row" style="cursor:default"><span class="hub-row-body"><span class="hub-row-title">You're all caught up</span><span class="hub-row-sub">No pending homework or quizzes right now.</span></span><span class="pill pill-success">Clear</span></div>`
           : `
             ${pendingPdfCount > 0 ? sHubRow({ icon: svgIcon("fileText", 18), title: "Homework PDFs Due", sub: `${pendingPdfCount} assignment(s) awaiting upload`, badge: pendingPdfCount, highlight: true, attrs: `data-nav="STUDY"` }) : ""}
             ${openQuizCount > 0 ? sHubRow({ icon: svgIcon("timer", 18), title: "Lecture Quizzes Open", sub: `${openQuizCount} timed quiz(zes) ready to attempt`, badge: openQuizCount, highlight: true, attrs: `data-act="open-lecture-quizzes"` }) : ""}
@@ -166,10 +166,9 @@ export function renderStudentView(state) {
     `;
   } else if (tab === "LEARN") {
     body = `
-      <div class="hero-card">
-        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>Study Workspace</span></div>
-        <div class="hero-title">Learn</div>
-        <div class="hero-subtitle">Homework, online tests, checked papers, timetable & quizzes</div>
+      <div class="page-header">
+        <div class="page-header-title">Learn</div>
+        <div class="page-header-sub">Homework, online tests, checked papers, timetable & quizzes</div>
       </div>
       ${sHubHeader("Daily Work", "Assignments, schedule & attendance")}
       <div class="hub-list">
@@ -177,11 +176,19 @@ export function renderStudentView(state) {
         ${sHubRow({ icon: svgIcon("calendar", 18), title: "Class Timetable", sub: "Weekly Mon–Sun schedule (read-only)", attrs: `data-nav="TIMETABLE"` })}
         ${sHubRow({ icon: svgIcon("calendarCheck", 18), title: "Attendance History", sub: `Current attendance: ${attPct}%`, attrs: `data-nav="ATTENDANCE"` })}
       </div>
+      <button type="button" class="featured-tile" data-nav="AI_SELF_CHECK">
+        <span class="featured-tile-icon">${svgIcon("sparkles", 22)}</span>
+        <span class="featured-tile-body">
+          <span class="featured-tile-eyebrow">MIT Sir's AI Checker <span class="featured-tile-badge">Self-Check</span></span>
+          <span class="featured-tile-title">AI Paper Self-Check</span>
+          <span class="featured-tile-sub">Get red-ink style feedback & 3 practice Qs • Does NOT change marks</span>
+        </span>
+        <span style="opacity:0.75">${svgIcon("chevronRight", 20)}</span>
+      </button>
       ${sHubHeader("Assessments & Progress", "Online tests, checked papers & graphs")}
       <div class="hub-list">
         ${sHubRow({ icon: svgIcon("laptop", 18), title: "Online Home Tests", sub: openOnlineTestCount > 0 ? `${openOnlineTestCount} test(s) open to take` : "Remote timed tests from home", badge: openOnlineTestCount, highlight: openOnlineTestCount > 0, attrs: `data-nav="ONLINE_TESTS"` })}
         ${sHubRow({ icon: svgIcon("fileCheck", 18), title: "Checked Papers & Practice", sub: pendingPracticeCount > 0 ? `${pendingPracticeCount} practice set(s) pending` : "Marks, wrong Qs & practice PDFs", badge: pendingPracticeCount, highlight: pendingPracticeCount > 0, attrs: `data-nav="CHECKED_PAPERS"` })}
-        ${sHubRow({ icon: svgIcon("sparkles", 18), title: "AI Paper Self-Check", sub: "Check paper • Does NOT change marks", attrs: `data-nav="AI_SELF_CHECK"` })}
         ${sHubRow({ icon: svgIcon("timer", 18), title: "Lecture Quizzes", sub: openQuizCount > 0 ? `${openQuizCount} timed quiz(zes) open` : "Timed exit checks", badge: openQuizCount, highlight: openQuizCount > 0, attrs: `data-act="open-lecture-quizzes"` })}
         ${sHubRow({ icon: svgIcon("trendingUp", 18), title: "Test Results", sub: results.length ? `Avg score ${avgScore}% across ${results.length} test(s)` : "View marks & feedback", attrs: `data-nav="STUDY" data-sub="RESULTS"` })}
         ${sHubRow({ icon: svgIcon("barChart", 18), title: "Performance Graphs", sub: "Score trend, subject bars & HW misses", attrs: `data-nav="PERFORMANCE"` })}
@@ -189,34 +196,40 @@ export function renderStudentView(state) {
     `;
   } else if (tab === "DOUBTS") {
     body = `
-      <div class="hero-card">
-        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>Doubt Resolution</span></div>
-        <div class="hero-title">Doubts</div>
-        <div class="hero-subtitle">Send your questions directly to academy faculty</div>
+      <div class="page-header">
+        <div class="page-header-title">Doubts</div>
+        <div class="page-header-sub">Instant step-by-step AI help or direct faculty threads</div>
       </div>
+      <button type="button" class="featured-tile" data-nav="ASK_AI">
+        <span class="featured-tile-icon">${svgIcon("sparkles", 22)}</span>
+        <span class="featured-tile-body">
+          <span class="featured-tile-eyebrow">24/7 Tutor <span class="featured-tile-badge">Instant</span></span>
+          <span class="featured-tile-title">Ask AI MIT Sir</span>
+          <span class="featured-tile-sub">Upload a photo, PDF, or type your question for step-by-step solutions</span>
+        </span>
+        <span style="opacity:0.75">${svgIcon("chevronRight", 20)}</span>
+      </button>
       <div class="hub-list">
-        ${sHubRow({ icon: svgIcon("sparkles", 18), title: "Ask AI MIT Sir", sub: "Instant step-by-step answers with photo or PDF upload", highlight: true, attrs: `data-nav="ASK_AI"` })}
         ${sHubRow({ icon: svgIcon("message", 18), title: "Ask a Teacher", sub: unread > 0 ? `${unread} new solution(s) ready` : `${pendingDoubts} pending • ${solvedDoubts} solved`, badge: unread, highlight: unread > 0, attrs: `data-act="open-ask-teacher"` })}
       </div>
-      <div class="card">
-        <span class="mono-label" style="color:var(--accent)">PRIVACY PROTECTED</span>
-        <div class="subtle" style="margin-top:4px">Doubts are shared only with your assigned teachers. Video explanations expire automatically after 24 hours.</div>
-      </div>
+      <div class="subtle" style="padding:2px 8px">Privacy protected — doubts are shared only with your assigned teachers. Video explanations expire automatically after 24 hours.</div>
     `;
   } else if (tab === "MORE") {
     body = `
-      <div class="hero-card">
-        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>Student Account</span></div>
-        <div class="hero-title">${esc(profile.displayName || "Student")}</div>
-        <div class="hero-subtitle">${esc(batchDisplayLabel(profile.board, profile.grade, profile.stream, profile.branch))}</div>
+      <div class="page-header">
+        <div class="page-header-title">More</div>
+        <div class="page-header-sub">${esc(profile.displayName || "Student")} • ${esc(batchDisplayLabel(profile.board, profile.grade, profile.stream, profile.branch))}</div>
       </div>
-      ${sHubHeader("Account & Utilities", "Leave, fees, notices & preferences")}
+      ${sHubHeader("Student Services", "Leave, fees & notices")}
       <div class="hub-list">
         ${sHubRow({ icon: svgIcon("calendarX", 18), title: "Leave Requests", sub: `${(state.leaveRequests || []).length} request(s) • Apply advance leave`, attrs: `data-nav="LEAVE"` })}
         ${sHubRow({ icon: svgIcon("creditCard", 18), title: "Fees & Online Payment", sub: pendingFee > 0 ? `Due ${formatInr(pendingFee)}` : "All tuition dues cleared", highlight: pendingFee > 0, attrs: `data-nav="FEES"` })}
         ${sHubRow({ icon: svgIcon("bell", 18), title: "Exam Updates & Alerts", sub: "Official circulars & reminders", attrs: `data-nav="ALERTS"` })}
+      </div>
+      ${sHubHeader("Account & Appearance")}
+      <div class="hub-list">
         ${sHubRow({ icon: svgIcon("user", 18), title: "My Profile & Alert Preferences", sub: "Edit student details & notifications", attrs: `data-nav="ALERTS"` })}
-        ${sHubRow({ icon: svgIcon(state.dark ? "sun" : "moon", 18), title: state.dark ? "Switch to Light Mode" : "Switch to Dark Mode", sub: state.dark ? "Dark Glass theme active" : "Light Glass theme active", attrs: `data-act="toggle-theme"` })}
+        ${sHubRow({ icon: svgIcon(state.dark ? "sun" : "moon", 18), title: state.dark ? "Switch to Light Mode" : "Switch to Dark Mode", sub: state.dark ? "Dark theme active" : "Light theme active", attrs: `data-act="toggle-theme"` })}
         ${sHubRow({ icon: svgIcon("info", 18), title: "About Academy", sub: "Branches, contact info & version", attrs: `data-act="open-about"` })}
         ${sHubRow({ icon: svgIcon("logout", 18), title: "Sign Out", sub: "Exit this portal session", attrs: `data-act="sign-out"` })}
       </div>

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.AdminPanelSettings
@@ -16,7 +21,6 @@ import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Campaign
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudUpload
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Description
@@ -34,14 +38,12 @@ import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Payments
-import androidx.compose.material.icons.rounded.PendingActions
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.QuestionAnswer
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.ScheduleSend
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -50,8 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.example.data.AcademyFormat
 import com.example.data.AdminInboxItem
@@ -59,14 +60,21 @@ import com.example.data.DayOfWeekSlot
 import com.example.data.StudentRecord
 import com.example.data.TimetableSlot
 import com.example.data.UserProfile
-import com.example.ui.components.AcademyCard
 import com.example.ui.components.AcademyHeroBanner
+import com.example.ui.components.DynamicReveal
+import com.example.ui.components.DynamicStatGrid
+import com.example.ui.components.DynamicStatStrip
+import com.example.ui.components.FeaturedHeroTile
+import com.example.ui.components.HubGroupCard
 import com.example.ui.components.HubQuickAction
 import com.example.ui.components.HubQuickActionRow
+import com.example.ui.components.HubRowDivider
 import com.example.ui.components.HubRowItem
 import com.example.ui.components.HubSectionHeader
-import com.example.ui.components.KpiMetricCard
+import com.example.ui.components.StatMetricItem
 import com.example.ui.components.StatusPill
+import com.example.ui.components.TimetableCarouselCard
+import com.example.ui.theme.AcademicAmberBright
 import com.example.ui.theme.AcademyTheme
 import com.example.ui.theme.LocalThemeController
 import com.example.ui.theme.ThemeModeIconButton
@@ -84,11 +92,11 @@ private fun currentDayOfWeekSlot(): DayOfWeekSlot = when (Calendar.getInstance()
 }
 
 /**
- * Clean, scannable Main Admin Home Dashboard:
- * - Compact hero banner
- * - Max 4 KPI cards (Active Students, Today's Attendance %, Pending Fees, At-Risk Count)
- * - 1 row of Quick Actions (Mark Attendance, Post Update, Collect Fee)
- * - Prioritized Admin Inbox & Attention strip
+ * Dynamic Main Admin Home Dashboard:
+ * - Bold Deep Teal command hero
+ * - Single 2×2 hairline-divided DynamicStatGrid (replaces 4 stacked boxes)
+ * - Pill-shaped quick action capsule strip
+ * - Single grouped Needs Attention surface
  */
 @Composable
 fun AdminHomeDashboard(
@@ -127,198 +135,205 @@ fun AdminHomeDashboard(
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            AcademyHeroBanner(
-                eyebrow = roleEyebrow,
-                title = "Welcome, ${profile.displayName.substringBefore(" ").ifBlank { "Admin" }}",
-                subtitle = "$activeStudents active students • $batchesCount batches • Grades 6–12",
-                trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ThemeModeIconButton()
+            val feeTotal = remember(students) { students.sumOf { it.totalAnnualFee }.coerceAtLeast(1L) }
+            val feeCollectedRatio = remember(students, pendingFees, feeTotal) {
+                if (students.isEmpty()) 0.15f else ((feeTotal - pendingFees).toFloat() / feeTotal.toFloat()).coerceIn(0.08f, 1f)
+            }
+            val riskRatio = if (activeStudents <= 0) 0.10f else (atRiskCount.toFloat() / activeStudents.toFloat()).coerceIn(0.08f, 1f)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                AcademyHeroBanner(
+                    eyebrow = roleEyebrow,
+                    title = "Welcome, ${profile.displayName.substringBefore(" ").ifBlank { "Admin" }}",
+                    subtitle = "$activeStudents active students • $batchesCount batches • Grades 6–12",
+                    extraBottomPadding = 28.dp,
+                    trailing = {
+                        ThemeModeIconButton(tint = Color.White)
                     }
-                }
-            )
-        }
-
-        // Max 4 compact KPI cards
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(2f)
+                        .padding(horizontal = 10.dp)
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            val overlapPx = 28.dp.roundToPx()
+                            layout(placeable.width, (placeable.height - overlapPx).coerceAtLeast(0)) {
+                                placeable.placeRelative(0, -overlapPx)
+                            }
+                        }
                 ) {
-                    KpiMetricCard(
-                        label = "Students",
-                        value = "$activeStudents",
-                        caption = "$batchesCount active batches",
-                        icon = Icons.Rounded.Groups,
-                        accent = AcademyTheme.semantic.info,
-                        accentContainer = AcademyTheme.semantic.infoContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    KpiMetricCard(
-                        label = "Attendance",
-                        value = if (students.isEmpty()) "—" else "$avgAtt%",
-                        caption = "Academy avg",
-                        icon = Icons.Rounded.EventAvailable,
-                        accent = AcademyTheme.semantic.success,
-                        accentContainer = AcademyTheme.semantic.successContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    KpiMetricCard(
-                        label = "Pending Fees",
-                        value = AcademyFormat.formatInr(pendingFees),
-                        caption = if (pendingOnlinePayments > 0) "$pendingOnlinePayments Razorpay pending" else "Across all batches",
-                        icon = Icons.Rounded.Payments,
-                        accent = AcademyTheme.semantic.warning,
-                        accentContainer = AcademyTheme.semantic.warningContainer,
-                        modifier = Modifier.weight(1f)
-                    )
-                    KpiMetricCard(
-                        label = "At-Risk",
-                        value = "$atRiskCount",
-                        caption = if (atRiskCount == 0) "All on track" else "Needs follow-up",
-                        icon = Icons.Rounded.WarningAmber,
-                        accent = if (atRiskCount > 0) AcademyTheme.semantic.danger else AcademyTheme.semantic.success,
-                        accentContainer = if (atRiskCount > 0) AcademyTheme.semantic.dangerContainer else AcademyTheme.semantic.successContainer,
-                        modifier = Modifier.weight(1f)
-                    )
+                    DynamicReveal(index = 1) {
+                        DynamicStatGrid(
+                            items = listOf(
+                                StatMetricItem(
+                                    label = "Students",
+                                    value = "$activeStudents",
+                                    caption = "$batchesCount active batches",
+                                    accent = AcademyTheme.semantic.info,
+                                    progress = if (activeStudents > 0) 0.85f else 0.12f
+                                ),
+                                StatMetricItem(
+                                    label = "Attendance",
+                                    value = if (students.isEmpty()) "—" else "$avgAtt%",
+                                    caption = "Academy avg",
+                                    accent = AcademyTheme.semantic.success,
+                                    progress = if (students.isEmpty()) 0.12f else avgAtt / 100f,
+                                    onClick = onMarkAttendance
+                                ),
+                                StatMetricItem(
+                                    label = "Pending Fees",
+                                    value = AcademyFormat.formatInr(pendingFees),
+                                    caption = if (pendingOnlinePayments > 0) "$pendingOnlinePayments Razorpay pending" else "Across all batches",
+                                    accent = AcademyTheme.semantic.warning,
+                                    progress = feeCollectedRatio,
+                                    onClick = onCollectFee
+                                ),
+                                StatMetricItem(
+                                    label = "At-Risk",
+                                    value = "$atRiskCount",
+                                    caption = if (atRiskCount == 0) "All on track" else "Needs follow-up",
+                                    accent = if (atRiskCount > 0) AcademyTheme.semantic.danger else AcademyTheme.semantic.success,
+                                    progress = if (atRiskCount == 0) 1f else riskRatio,
+                                    onClick = onOpenAtRisk
+                                )
+                            )
+                        )
+                    }
                 }
             }
         }
 
-        // 1 row of quick actions
+        // Pill-shaped Quick Action capsule strip
         item {
-            HubQuickActionRow(
-                actions = listOf(
-                    HubQuickAction(
-                        label = "Attendance",
-                        icon = Icons.Rounded.EventAvailable,
-                        primary = true,
-                        testTag = "admin_qa_attendance",
-                        onClick = onMarkAttendance
-                    ),
-                    HubQuickAction(
-                        label = "Post Update",
-                        icon = Icons.Rounded.Campaign,
-                        testTag = "admin_qa_post_update",
-                        onClick = onPostUpdate
-                    ),
-                    HubQuickAction(
-                        label = "Collect Fee",
-                        icon = Icons.Rounded.Payments,
-                        testTag = "admin_qa_collect_fee",
-                        onClick = onCollectFee
+            DynamicReveal(index = 2) {
+                HubQuickActionRow(
+                    actions = listOf(
+                        HubQuickAction(
+                            label = "Attendance",
+                            icon = Icons.Rounded.EventAvailable,
+                            primary = true,
+                            testTag = "admin_qa_attendance",
+                            onClick = onMarkAttendance
+                        ),
+                        HubQuickAction(
+                            label = "Post Update",
+                            icon = Icons.Rounded.Campaign,
+                            testTag = "admin_qa_post_update",
+                            onClick = onPostUpdate
+                        ),
+                        HubQuickAction(
+                            label = "Collect Fee",
+                            icon = Icons.Rounded.Payments,
+                            testTag = "admin_qa_collect_fee",
+                            onClick = onCollectFee
+                        )
                     )
                 )
-            )
+            }
         }
 
-        // Prioritized Needs Attention / Admin Inbox alert strip
+        // Prioritized Needs Attention inside ONE sleek grouped card
         item {
-            HubSectionHeader(
-                title = "Needs Attention",
-                subtitle = "Prioritized alerts and approvals"
-            )
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                HubRowItem(
-                    icon = Icons.Rounded.Inbox,
-                    title = "Admin Inbox",
-                    subtitle = if (openInboxCount > 0) "$openInboxCount open alerts awaiting action" else "Inbox is all clear",
-                    badgeCount = openInboxCount,
-                    highlightAccent = openInboxCount > 0,
-                    testTag = "admin_home_inbox_strip",
-                    onClick = onOpenInbox
+            DynamicReveal(index = 3) {
+                HubSectionHeader(
+                    title = "Needs Attention",
+                    subtitle = "Prioritized alerts and approvals"
                 )
-                if (pendingTeacherRequests > 0) {
-                    HubRowItem(
-                        icon = Icons.Rounded.PersonAdd,
-                        title = "Teacher Approvals",
-                        subtitle = "$pendingTeacherRequests faculty signup${if (pendingTeacherRequests == 1) "" else "s"} pending review",
-                        badgeCount = pendingTeacherRequests,
-                        highlightAccent = true,
-                        onClick = onOpenTeacherApprovals
-                    )
-                }
-                if (pendingOnlinePayments > 0) {
-                    HubRowItem(
-                        icon = Icons.Rounded.Payments,
-                        title = "Razorpay Verifications",
-                        subtitle = "$pendingOnlinePayments online payment${if (pendingOnlinePayments == 1) "" else "s"} to verify",
-                        badgeCount = pendingOnlinePayments,
-                        highlightAccent = true,
-                        onClick = onCollectFee
-                    )
-                }
-                if (pendingTestRequests > 0) {
-                    HubRowItem(
-                        icon = Icons.Rounded.ScheduleSend,
-                        title = "Test Requests",
-                        subtitle = "$pendingTestRequests faculty test request${if (pendingTestRequests == 1) "" else "s"} waiting",
-                        badgeCount = pendingTestRequests,
-                        onClick = onOpenTestRequests
-                    )
-                }
-                if (atRiskCount > 0) {
-                    HubRowItem(
-                        icon = Icons.Rounded.WarningAmber,
-                        title = "At-Risk Students Monitor",
-                        subtitle = "$atRiskCount student${if (atRiskCount == 1) "" else "s"} flagged for low score, attendance, or fees",
-                        badgeCount = atRiskCount,
-                        onClick = onOpenAtRisk
-                    )
-                }
-                if (pendingDoubtsCount > 0) {
-                    HubRowItem(
-                        icon = Icons.Rounded.QuestionAnswer,
-                        title = "Pending Student Doubts",
-                        subtitle = "$pendingDoubtsCount doubt thread${if (pendingDoubtsCount == 1) "" else "s"} waiting for reply",
-                        badgeCount = pendingDoubtsCount,
-                        onClick = onOpenDoubts
-                    )
-                }
-                // Show top 2 latest inbox alerts inline for instant triage
-                recentInbox.take(2).forEach { alert ->
-                    AcademyCard(onClick = onOpenInbox, modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = alert.title,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = alert.message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+            }
+        }
+
+        item {
+            val entries = buildList {
+                add("INBOX")
+                if (pendingTeacherRequests > 0) add("TEACHERS")
+                if (pendingOnlinePayments > 0) add("RZP")
+                if (pendingTestRequests > 0) add("TESTS")
+                if (atRiskCount > 0) add("RISK")
+                if (pendingDoubtsCount > 0) add("DOUBTS")
+                recentInbox.take(2).forEachIndexed { idx, _ -> add("ALERT_$idx") }
+            }
+            HubGroupCard {
+                entries.forEachIndexed { idx, key ->
+                    when {
+                        key == "INBOX" -> HubRowItem(
+                            icon = Icons.Rounded.Inbox,
+                            title = "Admin Inbox",
+                            subtitle = if (openInboxCount > 0) "$openInboxCount open alerts awaiting action" else "Inbox is all clear",
+                            badgeCount = openInboxCount,
+                            highlightAccent = openInboxCount > 0,
+                            grouped = true,
+                            testTag = "admin_home_inbox_strip",
+                            onClick = onOpenInbox
+                        )
+                        key == "TEACHERS" -> HubRowItem(
+                            icon = Icons.Rounded.PersonAdd,
+                            title = "Teacher Approvals",
+                            subtitle = "$pendingTeacherRequests faculty signup${if (pendingTeacherRequests == 1) "" else "s"} pending review",
+                            badgeCount = pendingTeacherRequests,
+                            highlightAccent = true,
+                            grouped = true,
+                            onClick = onOpenTeacherApprovals
+                        )
+                        key == "RZP" -> HubRowItem(
+                            icon = Icons.Rounded.Payments,
+                            title = "Razorpay Verifications",
+                            subtitle = "$pendingOnlinePayments online payment${if (pendingOnlinePayments == 1) "" else "s"} to verify",
+                            badgeCount = pendingOnlinePayments,
+                            highlightAccent = true,
+                            grouped = true,
+                            onClick = onCollectFee
+                        )
+                        key == "TESTS" -> HubRowItem(
+                            icon = Icons.Rounded.ScheduleSend,
+                            title = "Test Requests",
+                            subtitle = "$pendingTestRequests faculty test request${if (pendingTestRequests == 1) "" else "s"} waiting",
+                            badgeCount = pendingTestRequests,
+                            grouped = true,
+                            onClick = onOpenTestRequests
+                        )
+                        key == "RISK" -> HubRowItem(
+                            icon = Icons.Rounded.WarningAmber,
+                            title = "At-Risk Students Monitor",
+                            subtitle = "$atRiskCount student${if (atRiskCount == 1) "" else "s"} flagged for low score, attendance, or fees",
+                            badgeCount = atRiskCount,
+                            grouped = true,
+                            iconTintOverride = AcademyTheme.semantic.danger,
+                            iconBgOverride = AcademyTheme.semantic.dangerContainer,
+                            onClick = onOpenAtRisk
+                        )
+                        key == "DOUBTS" -> HubRowItem(
+                            icon = Icons.Rounded.QuestionAnswer,
+                            title = "Pending Student Doubts",
+                            subtitle = "$pendingDoubtsCount doubt thread${if (pendingDoubtsCount == 1) "" else "s"} waiting for reply",
+                            badgeCount = pendingDoubtsCount,
+                            grouped = true,
+                            onClick = onOpenDoubts
+                        )
+                        key.startsWith("ALERT_") -> {
+                            val alert = recentInbox.getOrNull(key.removePrefix("ALERT_").toInt())
+                            if (alert != null) {
+                                HubRowItem(
+                                    icon = Icons.Rounded.NotificationsActive,
+                                    title = alert.title,
+                                    subtitle = alert.message,
+                                    grouped = true,
+                                    onClick = onOpenInbox,
+                                    trailing = {
+                                        StatusPill(
+                                            text = alert.severityEnum.label,
+                                            color = AcademyTheme.semantic.warning,
+                                            containerColor = AcademyTheme.semantic.warningContainer
+                                        )
+                                    }
                                 )
                             }
-                            StatusPill(
-                                text = alert.severityEnum.label,
-                                color = AcademyTheme.semantic.warning,
-                                containerColor = AcademyTheme.semantic.warningContainer
-                            )
                         }
                     }
+                    if (idx < entries.lastIndex) HubRowDivider()
                 }
             }
         }
@@ -326,7 +341,7 @@ fun AdminHomeDashboard(
 }
 
 /**
- * Main Admin Grouped Hub: Academics (Operations + Exams & Learning).
+ * Main Admin Grouped Hub: Academics (Featured Attendance + 2 grouped surfaces).
  */
 @Composable
 fun AdminAcademicsHub(
@@ -350,11 +365,11 @@ fun AdminAcademicsHub(
 ) {
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
                 Text("Academics", style = MaterialTheme.typography.headlineLarge)
                 Text(
                     "Classes 6–12 operations, streams, exams & learning tools",
@@ -362,122 +377,131 @@ fun AdminAcademicsHub(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(Modifier.height(6.dp))
+        }
+
+        item {
+            Spacer(Modifier.height(2.dp))
+            DynamicReveal(index = 1) {
+                FeaturedHeroTile(
+                    icon = Icons.Rounded.EventAvailable,
+                    eyebrow = "Daily Roll Call",
+                    title = "Attendance Roster",
+                    subtitle = "Standard-wise Present-Only roster & stream filters",
+                    testTag = "hub_admin_attendance",
+                    onClick = onOpenAttendance
+                )
+            }
         }
 
         item { HubSectionHeader("Operations") }
         item {
-            HubRowItem(
-                icon = Icons.Rounded.EventAvailable,
-                title = "Attendance",
-                subtitle = "Standard-wise Present-Only roster & stream filters",
-                highlightAccent = true,
-                testTag = "hub_admin_attendance",
-                onClick = onOpenAttendance
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Schedule,
-                title = "Class Timetable",
-                subtitle = "Create, edit, and move slots across classes & streams",
-                testTag = "hub_admin_timetable",
-                onClick = onOpenClassTimetable
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Groups,
-                title = "Student Directory & Batches",
-                subtitle = "Classes 6–12, Science / Commerce / Arts batches & rosters",
-                testTag = "hub_admin_batches",
-                onClick = onOpenDirectoryBatches
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Assignment,
-                title = "Homework & PDFs",
-                subtitle = "Assign homework, review submissions & PDF packets",
-                testTag = "hub_admin_homework",
-                onClick = onOpenHomework
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = Icons.Rounded.Schedule,
+                    title = "Class Timetable",
+                    subtitle = "Create, edit, and move slots across classes & streams",
+                    grouped = true,
+                    testTag = "hub_admin_timetable",
+                    onClick = onOpenClassTimetable
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Groups,
+                    title = "Student Directory & Batches",
+                    subtitle = "Classes 6–12, Science / Commerce / Arts batches & rosters",
+                    grouped = true,
+                    testTag = "hub_admin_batches",
+                    onClick = onOpenDirectoryBatches
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Assignment,
+                    title = "Homework & PDFs",
+                    subtitle = "Assign homework, review submissions & PDF packets",
+                    grouped = true,
+                    testTag = "hub_admin_homework",
+                    onClick = onOpenHomework
+                )
+            }
         }
 
         item { HubSectionHeader("Exams & Learning") }
         item {
-            HubRowItem(
-                icon = Icons.Rounded.ScheduleSend,
-                title = "Test Requests",
-                subtitle = "Approve or schedule teacher test requests",
-                badgeCount = pendingTestRequests,
-                testTag = "hub_admin_test_requests",
-                onClick = onOpenTestRequests
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Campaign,
-                title = "Exam Updates & Announcements",
-                subtitle = "Post targeted syllabus & exam notices",
-                testTag = "hub_admin_exam_updates",
-                onClick = onOpenExamUpdates
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Description,
-                title = "NCERT Paper Studio",
-                subtitle = "Question bank & automated exam paper builder",
-                testTag = "hub_admin_paper_studio",
-                onClick = onOpenPaperStudio
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Quiz,
-                title = "Lecture Quizzes",
-                subtitle = "Timed end-of-lecture quizzes with auto-submit",
-                badgeCount = openQuizCount,
-                testTag = "hub_admin_lecture_quizzes",
-                onClick = onOpenLectureQuizzes
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.LaptopChromebook,
-                title = "Online Home Tests",
-                subtitle = "Remote tests with countdown & grading desk",
-                badgeCount = openOnlineTestCount,
-                testTag = "hub_admin_online_tests",
-                onClick = onOpenOnlineTests
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.FactCheck,
-                title = "Checked Papers & AI Practice Loop",
-                subtitle = "Evaluated papers, 3× practice questions & deadline rules",
-                badgeCount = checkedPapersCount,
-                testTag = "hub_admin_checked_papers",
-                onClick = onOpenCheckedPapers
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.QuestionAnswer,
-                title = "Student Doubts Inbox",
-                subtitle = "Review & solve doubt threads with privacy filters",
-                badgeCount = pendingDoubtsCount,
-                testTag = "hub_admin_doubts",
-                onClick = onOpenDoubts
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = Icons.Rounded.ScheduleSend,
+                    title = "Test Requests",
+                    subtitle = "Approve or schedule teacher test requests",
+                    badgeCount = pendingTestRequests,
+                    grouped = true,
+                    testTag = "hub_admin_test_requests",
+                    onClick = onOpenTestRequests
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Campaign,
+                    title = "Exam Updates & Announcements",
+                    subtitle = "Post targeted syllabus & exam notices",
+                    grouped = true,
+                    testTag = "hub_admin_exam_updates",
+                    onClick = onOpenExamUpdates
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Description,
+                    title = "NCERT Paper Studio",
+                    subtitle = "Question bank & automated exam paper builder",
+                    grouped = true,
+                    testTag = "hub_admin_paper_studio",
+                    onClick = onOpenPaperStudio
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Quiz,
+                    title = "Lecture Quizzes",
+                    subtitle = "Timed end-of-lecture quizzes with auto-submit",
+                    badgeCount = openQuizCount,
+                    grouped = true,
+                    testTag = "hub_admin_lecture_quizzes",
+                    onClick = onOpenLectureQuizzes
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.LaptopChromebook,
+                    title = "Online Home Tests",
+                    subtitle = "Remote tests with countdown & grading desk",
+                    badgeCount = openOnlineTestCount,
+                    grouped = true,
+                    testTag = "hub_admin_online_tests",
+                    onClick = onOpenOnlineTests
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.FactCheck,
+                    title = "Checked Papers & AI Practice Loop",
+                    subtitle = "Evaluated papers, 3× practice questions & deadline rules",
+                    badgeCount = checkedPapersCount,
+                    grouped = true,
+                    testTag = "hub_admin_checked_papers",
+                    onClick = onOpenCheckedPapers
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.QuestionAnswer,
+                    title = "Student Doubts Inbox",
+                    subtitle = "Review & solve doubt threads with privacy filters",
+                    badgeCount = pendingDoubtsCount,
+                    grouped = true,
+                    testTag = "hub_admin_doubts",
+                    onClick = onOpenDoubts
+                )
+            }
         }
     }
 }
 
 /**
- * Main Admin Grouped Hub: More (People & Approvals, Communication & Monitoring, Integrations & Account).
+ * Main Admin Grouped Hub: More (4 crisp grouped surfaces instead of 16 stacked rectangles).
  */
 @Composable
 fun AdminMoreHub(
@@ -510,11 +534,11 @@ fun AdminMoreHub(
 
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
                 Text("More & Settings", style = MaterialTheme.typography.headlineLarge)
                 Text(
                     "${profile.displayName} • ${if (isPrimaryAdmin) "Primary Owner" else "Co-Admin"}",
@@ -522,181 +546,196 @@ fun AdminMoreHub(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(Modifier.height(6.dp))
         }
 
         item { HubSectionHeader("People & Approvals") }
         item {
-            HubRowItem(
-                icon = Icons.Rounded.PersonAdd,
-                title = "Teacher Approvals",
-                subtitle = "Review & approve faculty registrations",
-                badgeCount = pendingTeacherRequests,
-                highlightAccent = pendingTeacherRequests > 0,
-                testTag = "hub_admin_teacher_approvals",
-                onClick = onOpenTeacherApprovals
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.AdminPanelSettings,
-                title = "Co-Admin Management",
-                subtitle = "$coAdminCount co-admin account${if (coAdminCount == 1) "" else "s"} configured",
-                testTag = "hub_admin_co_admins",
-                onClick = onOpenCoAdmins
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.EventBusy,
-                title = "Leave Management",
-                subtitle = "Casual & approved leaves, request review workflow",
-                badgeCount = pendingLeaveCount,
-                testTag = "hub_admin_leave_management",
-                onClick = onOpenLeaveManagement
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.WarningAmber,
-                title = "At-Risk Monitor",
-                subtitle = "Low score, low attendance & fee risk analytics",
-                badgeCount = atRiskCount,
-                testTag = "hub_admin_at_risk",
-                onClick = onOpenAtRisk
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = Icons.Rounded.PersonAdd,
+                    title = "Teacher Approvals",
+                    subtitle = "Review & approve faculty registrations",
+                    badgeCount = pendingTeacherRequests,
+                    highlightAccent = pendingTeacherRequests > 0,
+                    grouped = true,
+                    testTag = "hub_admin_teacher_approvals",
+                    onClick = onOpenTeacherApprovals
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.AdminPanelSettings,
+                    title = "Co-Admin Management",
+                    subtitle = "$coAdminCount co-admin account${if (coAdminCount == 1) "" else "s"} configured",
+                    grouped = true,
+                    testTag = "hub_admin_co_admins",
+                    onClick = onOpenCoAdmins
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.EventBusy,
+                    title = "Leave Management",
+                    subtitle = "Casual & approved leaves, request review workflow",
+                    badgeCount = pendingLeaveCount,
+                    grouped = true,
+                    testTag = "hub_admin_leave_management",
+                    onClick = onOpenLeaveManagement
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.WarningAmber,
+                    title = "At-Risk Monitor",
+                    subtitle = "Low score, low attendance & fee risk analytics",
+                    badgeCount = atRiskCount,
+                    grouped = true,
+                    testTag = "hub_admin_at_risk",
+                    onClick = onOpenAtRisk
+                )
+            }
         }
 
         item { HubSectionHeader("Communication & Monitoring") }
         item {
-            HubRowItem(
-                icon = Icons.Rounded.Campaign,
-                title = "Academy Popups & Announcements",
-                subtitle = "Schedule events, ads & frequency-capped modals",
-                badgeCount = activePopupsCount,
-                testTag = "hub_admin_popups",
-                onClick = onOpenPopups
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.MonitorHeart,
-                title = "Usage Monitoring Dashboard",
-                subtitle = "Active users, recent activity logs & feature volume",
-                testTag = "hub_admin_usage_monitoring",
-                onClick = onOpenUsageMonitoring
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Security,
-                title = "Privacy Filter Controls",
-                subtitle = "Role-based masking in messaging & Ask a Doubt",
-                testTag = "hub_admin_privacy_filters",
-                onClick = onOpenDoubtsPrivacy
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = Icons.Rounded.Campaign,
+                    title = "Academy Popups & Announcements",
+                    subtitle = "Schedule events, ads & frequency-capped modals",
+                    badgeCount = activePopupsCount,
+                    grouped = true,
+                    testTag = "hub_admin_popups",
+                    onClick = onOpenPopups
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.MonitorHeart,
+                    title = "Usage Monitoring Dashboard",
+                    subtitle = "Active users, recent activity logs & feature volume",
+                    grouped = true,
+                    testTag = "hub_admin_usage_monitoring",
+                    onClick = onOpenUsageMonitoring
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Security,
+                    title = "Privacy Filter Controls",
+                    subtitle = "Role-based masking in messaging & Ask a Doubt",
+                    grouped = true,
+                    testTag = "hub_admin_privacy_filters",
+                    onClick = onOpenDoubtsPrivacy
+                )
+            }
         }
 
         item { HubSectionHeader("Integrations & System") }
         item {
-            HubRowItem(
-                icon = Icons.Rounded.FolderShared,
-                title = "Team Office Attachment API",
-                subtitle = "Configure endpoint & auth token scaffold",
-                testTag = "hub_admin_team_office",
-                onClick = onOpenTeamOffice
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.CloudUpload,
-                title = "Google Drive Video Bridge",
-                subtitle = "Manage doubt video upload integration",
-                onClick = onOpenDriveBridge
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Payments,
-                title = "Razorpay Gateway Settings",
-                subtitle = "Configure live fee checkout verification",
-                onClick = onOpenRazorpaySettings
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.NotificationsActive,
-                title = "Messaging Gateway Settings",
-                subtitle = "WhatsApp/SMS absent alert setup (Not configured yet)",
-                testTag = "hub_admin_messaging_gateway",
-                onClick = onOpenMessagingGateway
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.NotificationsActive,
-                title = "Notification Settings",
-                subtitle = "Push alerts, sound & reminder channels",
-                onClick = onOpenNotificationSettings
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Download,
-                title = "Export Reports",
-                subtitle = "Download CSV & PDF registers",
-                onClick = onOpenExportReports
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = Icons.Rounded.FolderShared,
+                    title = "Team Office Attachment API",
+                    subtitle = "Configure endpoint & auth token scaffold",
+                    grouped = true,
+                    testTag = "hub_admin_team_office",
+                    onClick = onOpenTeamOffice
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.CloudUpload,
+                    title = "Google Drive Video Bridge",
+                    subtitle = "Manage doubt video upload integration",
+                    grouped = true,
+                    onClick = onOpenDriveBridge
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Payments,
+                    title = "Razorpay Gateway Settings",
+                    subtitle = "Configure live fee checkout verification",
+                    grouped = true,
+                    onClick = onOpenRazorpaySettings
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.NotificationsActive,
+                    title = "Messaging Gateway Settings",
+                    subtitle = "WhatsApp/SMS absent alert setup (Not configured yet)",
+                    grouped = true,
+                    testTag = "hub_admin_messaging_gateway",
+                    onClick = onOpenMessagingGateway
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.NotificationsActive,
+                    title = "Notification Settings",
+                    subtitle = "Push alerts, sound & reminder channels",
+                    grouped = true,
+                    onClick = onOpenNotificationSettings
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Download,
+                    title = "Export Reports",
+                    subtitle = "Download CSV & PDF registers",
+                    grouped = true,
+                    onClick = onOpenExportReports
+                )
+            }
         }
 
         item { HubSectionHeader("Account & Appearance") }
         item {
-            HubRowItem(
-                icon = if (themeController.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                title = if (themeController.isDark) "Dark Mode Active" else "Light Mode Active",
-                subtitle = "Tap switch to toggle theme parity",
-                onClick = themeController.onToggle,
-                trailing = {
-                    Switch(
-                        checked = themeController.isDark,
-                        onCheckedChange = { themeController.onSetDark(it) }
-                    )
-                }
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Edit,
-                title = "Edit Profile",
-                subtitle = "Update display name, branch & contact info",
-                onClick = onOpenEditProfile
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Info,
-                title = "About Anadkat Academy",
-                subtitle = "Branches, contact details & academy info",
-                onClick = onOpenAbout
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.AutoMirrored.Rounded.Logout,
-                title = "Sign Out",
-                subtitle = "Log out safely from this device",
-                testTag = "hub_admin_sign_out",
-                onClick = onSignOut
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = if (themeController.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                    title = if (themeController.isDark) "Dark Mode Active" else "Light Mode Active",
+                    subtitle = "Tap switch to toggle theme parity",
+                    grouped = true,
+                    onClick = themeController.onToggle,
+                    trailing = {
+                        Switch(
+                            checked = themeController.isDark,
+                            onCheckedChange = { themeController.onSetDark(it) }
+                        )
+                    }
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Edit,
+                    title = "Edit Profile",
+                    subtitle = "Update display name, branch & contact info",
+                    grouped = true,
+                    onClick = onOpenEditProfile
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Info,
+                    title = "About Anadkat Academy",
+                    subtitle = "Branches, contact details & academy info",
+                    grouped = true,
+                    onClick = onOpenAbout
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.AutoMirrored.Rounded.Logout,
+                    title = "Sign Out",
+                    subtitle = "Log out safely from this device",
+                    grouped = true,
+                    iconTintOverride = AcademyTheme.semantic.danger,
+                    iconBgOverride = AcademyTheme.semantic.dangerContainer,
+                    testTag = "hub_admin_sign_out",
+                    onClick = onSignOut
+                )
+            }
         }
     }
 }
 
 /**
- * Clean, scannable Teacher Home Dashboard:
- * - Today's Class Timetable preview
- * - Pending doubt / submission counts (max 3 compact KPI cards)
- * - 1 row of Quick Actions (Mark Attendance, Create Homework, Start Lecture Quiz)
+ * Dynamic Teacher Home Dashboard:
+ * - Deep Teal hero
+ * - Capsule Quick Action pills
+ * - Single hairline-divided 3-col DynamicStatStrip
+ * - Swipeable horizontal Today's Timetable carousel
+ * - Single grouped Needs Attention surface
  */
 @Composable
 fun TeacherHomeDashboard(
@@ -720,142 +759,175 @@ fun TeacherHomeDashboard(
         timetableSlots
             .filter { it.dayEnum == todaySlot }
             .sortedBy { it.sortMinutes }
-            .take(4)
+            .take(6)
     }
 
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            AcademyHeroBanner(
-                eyebrow = "Faculty Portal • ${profile.branchEnum.shortLabel}",
-                title = "Welcome, ${profile.displayName.substringBefore(" ").ifBlank { "Teacher" }}",
-                subtitle = "${todaySlot.fullLabel} • ${todayClasses.size} class${if (todayClasses.size == 1) "" else "es"} scheduled today",
-                trailing = { ThemeModeIconButton() }
-            )
-        }
-
-        // Max 3 compact KPI cards
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                KpiMetricCard(
-                    label = "Students",
-                    value = "$studentsCount",
-                    caption = "Roster",
-                    icon = Icons.Rounded.Groups,
-                    accent = AcademyTheme.semantic.info,
-                    accentContainer = AcademyTheme.semantic.infoContainer,
-                    modifier = Modifier.weight(1f)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                AcademyHeroBanner(
+                    eyebrow = "Faculty Portal • ${profile.branchEnum.shortLabel}",
+                    title = "Welcome, ${profile.displayName.substringBefore(" ").ifBlank { "Teacher" }}",
+                    subtitle = "${todaySlot.fullLabel} • ${todayClasses.size} class${if (todayClasses.size == 1) "" else "es"} scheduled today",
+                    extraBottomPadding = 26.dp,
+                    trailing = { ThemeModeIconButton(tint = Color.White) }
                 )
-                KpiMetricCard(
-                    label = "Doubts",
-                    value = "$pendingDoubtsCount",
-                    caption = "Pending",
-                    icon = Icons.Rounded.QuestionAnswer,
-                    accent = if (pendingDoubtsCount > 0) AcademyTheme.semantic.warning else AcademyTheme.semantic.success,
-                    accentContainer = if (pendingDoubtsCount > 0) AcademyTheme.semantic.warningContainer else AcademyTheme.semantic.successContainer,
-                    modifier = Modifier.weight(1f)
-                )
-                KpiMetricCard(
-                    label = "Reviews",
-                    value = "$pendingSubmissionsCount",
-                    caption = "HW PDFs",
-                    icon = Icons.Rounded.Assignment,
-                    accent = AcademyTheme.semantic.goldAccent,
-                    accentContainer = AcademyTheme.semantic.goldContainer,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-        }
-
-        // 1 row of quick actions
-        item {
-            HubQuickActionRow(
-                actions = listOf(
-                    HubQuickAction(
-                        label = "Attendance",
-                        icon = Icons.Rounded.EventAvailable,
-                        primary = true,
-                        testTag = "teacher_qa_attendance",
-                        onClick = onMarkAttendance
-                    ),
-                    HubQuickAction(
-                        label = "Homework",
-                        icon = Icons.Rounded.Assignment,
-                        testTag = "teacher_qa_homework",
-                        onClick = onCreateHomework
-                    ),
-                    HubQuickAction(
-                        label = "Lecture Quiz",
-                        icon = Icons.Rounded.Quiz,
-                        testTag = "teacher_qa_quiz",
-                        onClick = onStartLectureQuiz
-                    )
-                )
-            )
-        }
-
-        // Today's Class Timetable preview
-        item {
-            HubSectionHeader(
-                title = "Today's Timetable (${todaySlot.shortLabel})",
-                subtitle = "Tap any item to open full schedule"
-            )
-        }
-        item {
-            if (todayClasses.isEmpty()) {
-                HubRowItem(
-                    icon = Icons.Rounded.Schedule,
-                    title = "No classes scheduled for ${todaySlot.fullLabel}",
-                    subtitle = "Tap to view the full weekly timetable",
-                    onClick = onOpenTimetable
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    todayClasses.forEach { slot ->
-                        HubRowItem(
-                            icon = Icons.Rounded.Schedule,
-                            title = "${slot.subject} • Class ${slot.gradeInt}",
-                            subtitle = "${slot.startTime} – ${slot.endTime}${if (slot.room.isNotBlank()) " • Room ${slot.room}" else ""}",
-                            onClick = onOpenTimetable
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(2f)
+                        .padding(horizontal = 10.dp)
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            val overlapPx = 28.dp.roundToPx()
+                            layout(placeable.width, (placeable.height - overlapPx).coerceAtLeast(0)) {
+                                placeable.placeRelative(0, -overlapPx)
+                            }
+                        }
+                ) {
+                    DynamicReveal(index = 1) {
+                        DynamicStatStrip(
+                            items = listOf(
+                                StatMetricItem(
+                                    label = "Students",
+                                    value = "$studentsCount",
+                                    caption = "Roster",
+                                    accent = AcademyTheme.semantic.info,
+                                    progress = if (studentsCount > 0) 0.84f else 0.12f
+                                ),
+                                StatMetricItem(
+                                    label = "Doubts",
+                                    value = "$pendingDoubtsCount",
+                                    caption = "Pending",
+                                    accent = if (pendingDoubtsCount > 0) AcademyTheme.semantic.warning else AcademyTheme.semantic.success,
+                                    progress = if (pendingDoubtsCount == 0) 1f else (1f - (pendingDoubtsCount / 15f)).coerceIn(0.18f, 0.9f),
+                                    onClick = onOpenDoubts
+                                ),
+                                StatMetricItem(
+                                    label = "Reviews",
+                                    value = "$pendingSubmissionsCount",
+                                    caption = "HW PDFs",
+                                    accent = AcademyTheme.semantic.goldAccent,
+                                    progress = if (pendingSubmissionsCount == 0) 1f else (1f - (pendingSubmissionsCount / 20f)).coerceIn(0.18f, 0.9f),
+                                    onClick = onOpenSubmissions
+                                )
+                            )
                         )
                     }
                 }
             }
         }
 
-        // Needs Attention
+        // Capsule Quick Actions
         item {
-            HubSectionHeader("Needs Attention")
+            DynamicReveal(index = 2) {
+                HubQuickActionRow(
+                    actions = listOf(
+                        HubQuickAction(
+                            label = "Attendance",
+                            icon = Icons.Rounded.EventAvailable,
+                            primary = true,
+                            testTag = "teacher_qa_attendance",
+                            onClick = onMarkAttendance
+                        ),
+                        HubQuickAction(
+                            label = "Homework",
+                            icon = Icons.Rounded.Assignment,
+                            testTag = "teacher_qa_homework",
+                            onClick = onCreateHomework
+                        ),
+                        HubQuickAction(
+                            label = "Lecture Quiz",
+                            icon = Icons.Rounded.Quiz,
+                            testTag = "teacher_qa_quiz",
+                            onClick = onStartLectureQuiz
+                        )
+                    )
+                )
+            }
+        }
+
+        // Horizontal swipeable Today's Timetable
+        item {
+            DynamicReveal(index = 3) {
+                HubSectionHeader(
+                    title = "Today's Classes (${todaySlot.shortLabel})",
+                    subtitle = "Swipe or tap any slot to open schedule"
+                )
+            }
         }
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DynamicReveal(index = 4) {
+                if (todayClasses.isEmpty()) {
+                    HubGroupCard {
+                        HubRowItem(
+                            icon = Icons.Rounded.Schedule,
+                            title = "No classes scheduled for ${todaySlot.fullLabel}",
+                            subtitle = "Tap to view the full weekly timetable",
+                            grouped = true,
+                            onClick = onOpenTimetable
+                        )
+                    }
+                } else {
+                    val slotAccents = listOf(
+                        AcademicAmberBright,
+                        AcademyTheme.semantic.info,
+                        AcademyTheme.semantic.success,
+                        AcademyTheme.semantic.warning
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        itemsIndexed(todayClasses) { idx, slot ->
+                            TimetableCarouselCard(
+                                subject = slot.subject,
+                                timeLabel = "${slot.startTime} – ${slot.endTime}",
+                                meta = "Class ${slot.gradeInt}${if (slot.room.isNotBlank()) " • Room ${slot.room}" else ""}",
+                                accentColor = slotAccents[idx % slotAccents.size],
+                                isNext = idx == 0,
+                                onClick = onOpenTimetable
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Needs Attention grouped cleanly
+        item { HubSectionHeader("Needs Attention") }
+        item {
+            HubGroupCard {
                 HubRowItem(
                     icon = Icons.Rounded.QuestionAnswer,
                     title = "Student Doubts",
                     subtitle = if (pendingDoubtsCount > 0) "$pendingDoubtsCount unanswered doubts" else "All doubts resolved",
                     badgeCount = pendingDoubtsCount,
                     highlightAccent = pendingDoubtsCount > 0,
+                    grouped = true,
                     onClick = onOpenDoubts
                 )
+                HubRowDivider()
                 HubRowItem(
                     icon = Icons.Rounded.Assignment,
                     title = "Homework PDF Reviews",
                     subtitle = if (pendingSubmissionsCount > 0) "$pendingSubmissionsCount submission${if (pendingSubmissionsCount == 1) "" else "s"} to check" else "Up to date",
                     badgeCount = pendingSubmissionsCount,
+                    grouped = true,
                     onClick = onOpenSubmissions
                 )
                 if (pendingTestRequestsCount > 0) {
+                    HubRowDivider()
                     HubRowItem(
                         icon = Icons.Rounded.ScheduleSend,
                         title = "Test Requests",
                         subtitle = "$pendingTestRequestsCount pending request${if (pendingTestRequestsCount == 1) "" else "s"}",
                         badgeCount = pendingTestRequestsCount,
+                        grouped = true,
                         onClick = onOpenTestRequests
                     )
                 }
@@ -865,7 +937,7 @@ fun TeacherHomeDashboard(
 }
 
 /**
- * Teacher Grouped Hub: Classes (Daily + Tracking).
+ * Teacher Grouped Hub: Classes (Daily + Tracking in 2 clean grouped cards).
  */
 @Composable
 fun TeacherClassesHub(
@@ -881,11 +953,11 @@ fun TeacherClassesHub(
 ) {
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
                 Text("Classes", style = MaterialTheme.typography.headlineLarge)
                 Text(
                     "Daily class operations & student progress tracking",
@@ -893,66 +965,71 @@ fun TeacherClassesHub(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(Modifier.height(6.dp))
         }
 
         item { HubSectionHeader("Daily") }
         item {
-            HubRowItem(
-                icon = Icons.Rounded.EventAvailable,
-                title = "Attendance",
-                subtitle = "Standard-wise Present-Only roster & stream filters",
-                highlightAccent = true,
-                testTag = "hub_teacher_attendance",
-                onClick = onOpenAttendance
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Schedule,
-                title = "Class Timetable",
-                subtitle = "View weekly class schedule (read-only)",
-                testTag = "hub_teacher_timetable",
-                onClick = onOpenTimetable
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Assignment,
-                title = "Homework & PDFs",
-                subtitle = "Assign homework packets & review submissions",
-                badgeCount = pendingSubmissionsCount,
-                testTag = "hub_teacher_homework",
-                onClick = onOpenHomework
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = Icons.Rounded.EventAvailable,
+                    title = "Attendance",
+                    subtitle = "Standard-wise Present-Only roster & stream filters",
+                    highlightAccent = true,
+                    grouped = true,
+                    testTag = "hub_teacher_attendance",
+                    onClick = onOpenAttendance
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Schedule,
+                    title = "Class Timetable",
+                    subtitle = "View weekly class schedule (read-only)",
+                    grouped = true,
+                    testTag = "hub_teacher_timetable",
+                    onClick = onOpenTimetable
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Assignment,
+                    title = "Homework & PDFs",
+                    subtitle = "Assign homework packets & review submissions",
+                    badgeCount = pendingSubmissionsCount,
+                    grouped = true,
+                    testTag = "hub_teacher_homework",
+                    onClick = onOpenHomework
+                )
+            }
         }
 
         item { HubSectionHeader("Tracking") }
         item {
-            HubRowItem(
-                icon = Icons.Rounded.WarningAmber,
-                title = "At-Risk Monitor",
-                subtitle = "Students flagged for low score or attendance",
-                badgeCount = atRiskCount,
-                testTag = "hub_teacher_at_risk",
-                onClick = onOpenAtRisk
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Analytics,
-                title = "Test Results & Test Requests",
-                subtitle = "Publish marks or submit test schedule requests",
-                badgeCount = pendingTestRequestsCount,
-                testTag = "hub_teacher_results_requests",
-                onClick = onOpenResultsAndRequests
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = Icons.Rounded.WarningAmber,
+                    title = "At-Risk Monitor",
+                    subtitle = "Students flagged for low score or attendance",
+                    badgeCount = atRiskCount,
+                    grouped = true,
+                    testTag = "hub_teacher_at_risk",
+                    onClick = onOpenAtRisk
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Analytics,
+                    title = "Test Results & Test Requests",
+                    subtitle = "Publish marks or submit test schedule requests",
+                    badgeCount = pendingTestRequestsCount,
+                    grouped = true,
+                    testTag = "hub_teacher_results_requests",
+                    onClick = onOpenResultsAndRequests
+                )
+            }
         }
     }
 }
 
 /**
- * Teacher Grouped Hub: Tests & AI (Assessments + Doubts).
+ * Teacher Grouped Hub: Tests & AI (Featured AI Test Checker + grouped lists).
  */
 @Composable
 fun TeacherTestsAiHub(
@@ -970,11 +1047,11 @@ fun TeacherTestsAiHub(
 ) {
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
                 Text("Tests & AI", style = MaterialTheme.typography.headlineLarge)
                 Text(
                     "Assessments, automated checking & doubt resolution",
@@ -982,77 +1059,86 @@ fun TeacherTestsAiHub(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(Modifier.height(6.dp))
+        }
+
+        item {
+            Spacer(Modifier.height(2.dp))
+            DynamicReveal(index = 1) {
+                FeaturedHeroTile(
+                    icon = Icons.Rounded.AutoAwesome,
+                    eyebrow = "AI Grading Suite",
+                    title = "AI Test Checker",
+                    subtitle = "Grade answer sheets, mark mistakes in red ink & generate feedback",
+                    testTag = "hub_teacher_ai_checker",
+                    onClick = onOpenAiTestChecker
+                )
+            }
         }
 
         item { HubSectionHeader("Assessments") }
         item {
-            HubRowItem(
-                icon = Icons.Rounded.AutoAwesome,
-                title = "AI Test Checker",
-                subtitle = "Grade answer sheets & generate structured feedback",
-                highlightAccent = true,
-                testTag = "hub_teacher_ai_checker",
-                onClick = onOpenAiTestChecker
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Description,
-                title = "NCERT Paper Studio",
-                subtitle = "Question bank & automated exam paper builder",
-                testTag = "hub_teacher_paper_studio",
-                onClick = onOpenPaperStudio
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Quiz,
-                title = "Lecture Quizzes",
-                subtitle = "Timed end-of-lecture checks with auto-submit",
-                badgeCount = openQuizCount,
-                testTag = "hub_teacher_lecture_quizzes",
-                onClick = onOpenLectureQuizzes
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.LaptopChromebook,
-                title = "Online Home Tests",
-                subtitle = "Assign remote tests & grade submissions",
-                badgeCount = openOnlineTestCount,
-                testTag = "hub_teacher_online_tests",
-                onClick = onOpenOnlineTests
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.FactCheck,
-                title = "Checked Papers & AI Practice",
-                subtitle = "Review evaluated papers & practice loop verification",
-                badgeCount = checkedPapersCount,
-                testTag = "hub_teacher_checked_papers",
-                onClick = onOpenCheckedPapers
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = Icons.Rounded.Description,
+                    title = "NCERT Paper Studio",
+                    subtitle = "Question bank & automated exam paper builder",
+                    grouped = true,
+                    testTag = "hub_teacher_paper_studio",
+                    onClick = onOpenPaperStudio
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Quiz,
+                    title = "Lecture Quizzes",
+                    subtitle = "Timed end-of-lecture checks with auto-submit",
+                    badgeCount = openQuizCount,
+                    grouped = true,
+                    testTag = "hub_teacher_lecture_quizzes",
+                    onClick = onOpenLectureQuizzes
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.LaptopChromebook,
+                    title = "Online Home Tests",
+                    subtitle = "Assign remote tests & grade submissions",
+                    badgeCount = openOnlineTestCount,
+                    grouped = true,
+                    testTag = "hub_teacher_online_tests",
+                    onClick = onOpenOnlineTests
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.FactCheck,
+                    title = "Checked Papers & AI Practice",
+                    subtitle = "Review evaluated papers & practice loop verification",
+                    badgeCount = checkedPapersCount,
+                    grouped = true,
+                    testTag = "hub_teacher_checked_papers",
+                    onClick = onOpenCheckedPapers
+                )
+            }
         }
 
         item { HubSectionHeader("Doubts") }
         item {
-            HubRowItem(
-                icon = Icons.Rounded.QuestionAnswer,
-                title = "Ask a Doubt Inbox",
-                subtitle = "Solve student doubts with privacy filter controls",
-                badgeCount = pendingDoubtsCount,
-                highlightAccent = pendingDoubtsCount > 0,
-                testTag = "hub_teacher_doubts_inbox",
-                onClick = onOpenDoubtsInbox
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = Icons.Rounded.QuestionAnswer,
+                    title = "Ask a Doubt Inbox",
+                    subtitle = "Solve student doubts with privacy filter controls",
+                    badgeCount = pendingDoubtsCount,
+                    highlightAccent = pendingDoubtsCount > 0,
+                    grouped = true,
+                    testTag = "hub_teacher_doubts_inbox",
+                    onClick = onOpenDoubtsInbox
+                )
+            }
         }
     }
 }
 
 /**
- * Teacher Grouped Hub: More (Leave, Inbox, Announcements, Theme, Account).
+ * Teacher Grouped Hub: More (2 clean grouped surfaces).
  */
 @Composable
 fun TeacherMoreHub(
@@ -1071,11 +1157,11 @@ fun TeacherMoreHub(
     val themeController = LocalThemeController.current
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
                 Text("More", style = MaterialTheme.typography.headlineLarge)
                 Text(
                     "${profile.displayName} • ${profile.branchEnum.shortLabel} Faculty",
@@ -1083,86 +1169,93 @@ fun TeacherMoreHub(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(Modifier.height(6.dp))
         }
 
         item { HubSectionHeader("Workspace") }
         item {
-            HubRowItem(
-                icon = Icons.Rounded.EventBusy,
-                title = "Leave Management",
-                subtitle = "Casual & approved leaves, request review workflow",
-                badgeCount = pendingLeaveCount,
-                testTag = "hub_teacher_leave",
-                onClick = onOpenLeaveManagement
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Inbox,
-                title = "Admin Inbox",
-                subtitle = "Student alerts & update notices",
-                badgeCount = openInboxCount,
-                testTag = "hub_teacher_inbox",
-                onClick = onOpenAdminInbox
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Campaign,
-                title = "Announcements & Updates",
-                subtitle = "View & submit exam announcements",
-                testTag = "hub_teacher_announcements",
-                onClick = onOpenAnnouncements
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = Icons.Rounded.EventBusy,
+                    title = "Leave Management",
+                    subtitle = "Casual & approved leaves, request review workflow",
+                    badgeCount = pendingLeaveCount,
+                    grouped = true,
+                    testTag = "hub_teacher_leave",
+                    onClick = onOpenLeaveManagement
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Inbox,
+                    title = "Admin Inbox",
+                    subtitle = "Student alerts & update notices",
+                    badgeCount = openInboxCount,
+                    grouped = true,
+                    testTag = "hub_teacher_inbox",
+                    onClick = onOpenAdminInbox
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Campaign,
+                    title = "Announcements & Updates",
+                    subtitle = "View & submit exam announcements",
+                    grouped = true,
+                    testTag = "hub_teacher_announcements",
+                    onClick = onOpenAnnouncements
+                )
+            }
         }
 
         item { HubSectionHeader("Account & Appearance") }
         item {
-            HubRowItem(
-                icon = if (themeController.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                title = if (themeController.isDark) "Dark Mode Active" else "Light Mode Active",
-                subtitle = "Toggle Light / Dark theme",
-                onClick = themeController.onToggle,
-                trailing = {
-                    Switch(
-                        checked = themeController.isDark,
-                        onCheckedChange = { themeController.onSetDark(it) }
-                    )
-                }
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Edit,
-                title = "Edit Profile",
-                subtitle = "Update subjects, branch & phone",
-                onClick = onOpenEditProfile
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.NotificationsActive,
-                title = "Notification Settings",
-                subtitle = "Push alerts & reminder preferences",
-                onClick = onOpenNotificationSettings
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Info,
-                title = "About Anadkat Academy",
-                subtitle = "Branches & contact details",
-                onClick = onOpenAbout
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.AutoMirrored.Rounded.Logout,
-                title = "Sign Out",
-                subtitle = "Log out safely from this device",
-                onClick = onSignOut
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = if (themeController.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                    title = if (themeController.isDark) "Dark Mode Active" else "Light Mode Active",
+                    subtitle = "Toggle Light / Dark theme",
+                    grouped = true,
+                    onClick = themeController.onToggle,
+                    trailing = {
+                        Switch(
+                            checked = themeController.isDark,
+                            onCheckedChange = { themeController.onSetDark(it) }
+                        )
+                    }
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Edit,
+                    title = "Edit Profile",
+                    subtitle = "Update subjects, branch & phone",
+                    grouped = true,
+                    onClick = onOpenEditProfile
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.NotificationsActive,
+                    title = "Notification Settings",
+                    subtitle = "Push alerts & reminder preferences",
+                    grouped = true,
+                    onClick = onOpenNotificationSettings
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Info,
+                    title = "About Anadkat Academy",
+                    subtitle = "Branches & contact details",
+                    grouped = true,
+                    onClick = onOpenAbout
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.AutoMirrored.Rounded.Logout,
+                    title = "Sign Out",
+                    subtitle = "Log out safely from this device",
+                    grouped = true,
+                    iconTintOverride = AcademyTheme.semantic.danger,
+                    iconBgOverride = AcademyTheme.semantic.dangerContainer,
+                    onClick = onSignOut
+                )
+            }
         }
     }
 }

@@ -82,7 +82,7 @@ fun PendingApprovalScreen(
                     "Your account is protected until the Main Admin approves access."
                 },
                 trailing = {
-                    val iconTint = if (LocalThemeController.current.isDark) Color.White else MaterialTheme.colorScheme.onSurface
+                    val iconTint = Color.White
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ThemeModeIconButton(tint = iconTint)
                         IconButton(onClick = onSignOut) {

@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Assignment
@@ -17,7 +22,6 @@ import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.EventAvailable
 import androidx.compose.material.icons.rounded.EventBusy
 import androidx.compose.material.icons.rounded.FactCheck
 import androidx.compose.material.icons.rounded.Info
@@ -29,6 +33,8 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QuestionAnswer
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -36,9 +42,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.AcademyFormat
 import com.example.data.DayOfWeekSlot
 import com.example.data.ExamUpdate
@@ -49,10 +57,17 @@ import com.example.data.UserProfile
 import com.example.ui.components.AcademyCard
 import com.example.ui.components.AcademyHeroBanner
 import com.example.ui.components.AttendanceDonutRing
+import com.example.ui.components.DynamicReveal
+import com.example.ui.components.DynamicStatStrip
+import com.example.ui.components.FeaturedHeroTile
+import com.example.ui.components.HubGroupCard
+import com.example.ui.components.HubRowDivider
 import com.example.ui.components.HubRowItem
 import com.example.ui.components.HubSectionHeader
-import com.example.ui.components.KpiMetricCard
+import com.example.ui.components.StatMetricItem
 import com.example.ui.components.StatusPill
+import com.example.ui.components.TimetableCarouselCard
+import com.example.ui.theme.AcademicAmberBright
 import com.example.ui.theme.AcademyTheme
 import com.example.ui.theme.LocalThemeController
 import com.example.ui.theme.ThemeModeIconButton
@@ -70,12 +85,11 @@ private fun studentTodaySlot(): DayOfWeekSlot = when (Calendar.getInstance().get
 }
 
 /**
- * Clean, scannable Student Home Dashboard:
- * - Hero banner with attendance donut
- * - Max 3 compact KPI cards (Attendance %, Avg Score, Fee Balance)
- * - Today's Class Timetable preview
- * - Upcoming Deadlines (homework, quizzes, online tests, AI practice loop)
- * - Latest Alerts / Announcements (top 2)
+ * Dynamic, open Student Home Dashboard:
+ * - Bold Deep Teal hero banner with white-contrast Attendance Donut
+ * - Single hairline-divided stat strip (Attendance | Avg Score | Fee Due)
+ * - Horizontal swipeable Today's Timetable carousel
+ * - Grouped inset cards with hairline dividers (no stacked rectangle clutter)
  */
 @Composable
 fun StudentCleanHomeDashboard(
@@ -102,7 +116,7 @@ fun StudentCleanHomeDashboard(
         timetableSlots
             .filter { it.dayEnum == todaySlot && it.matchesStudent(profile, student) }
             .sortedBy { it.sortMinutes }
-            .take(4)
+            .take(6)
     }
     val attPct = student?.attendancePercent ?: 0
     val avgScore = remember(results) {
@@ -123,199 +137,234 @@ fun StudentCleanHomeDashboard(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            AcademyHeroBanner(
-                eyebrow = classLabel,
-                title = "Hello, ${profile.displayName.substringBefore(" ").ifBlank { "Student" }}",
-                subtitle = if (profile.rollNumber.isNotBlank()) "Roll #${profile.rollNumber} • Today is ${todaySlot.fullLabel}" else "Today is ${todaySlot.fullLabel}",
-                trailing = {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        ThemeModeIconButton()
-                        AttendanceDonutRing(percentage = attPct, size = 54.dp)
+            val totalFee = (student?.totalAnnualFee ?: 0L).coerceAtLeast(1L)
+            val paidFee = (student?.paidFee ?: 0L).coerceAtLeast(0L)
+            val feeClearRatio = if ((student?.totalAnnualFee ?: 0L) <= 0L) 1f else (paidFee.toFloat() / totalFee.toFloat()).coerceIn(0.08f, 1f)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                AcademyHeroBanner(
+                    eyebrow = classLabel,
+                    title = "Hello, ${profile.displayName.substringBefore(" ").ifBlank { "Student" }}",
+                    subtitle = if (profile.rollNumber.isNotBlank()) "Roll #${profile.rollNumber} • Today is ${todaySlot.fullLabel}" else "Today is ${todaySlot.fullLabel}",
+                    extraBottomPadding = 26.dp,
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ThemeModeIconButton(tint = Color.White)
+                            AttendanceDonutRing(
+                                percentage = attPct,
+                                size = 54.dp,
+                                trackColor = Color.White.copy(alpha = 0.22f),
+                                textColor = Color.White
+                            )
+                        }
+                    }
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .zIndex(2f)
+                        .padding(horizontal = 10.dp)
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            val overlapPx = 28.dp.roundToPx()
+                            layout(placeable.width, (placeable.height - overlapPx).coerceAtLeast(0)) {
+                                placeable.placeRelative(0, -overlapPx)
+                            }
+                        }
+                ) {
+                    DynamicReveal(index = 1) {
+                        DynamicStatStrip(
+                            items = listOf(
+                                StatMetricItem(
+                                    label = "Attendance",
+                                    value = if ((student?.attendanceTotal ?: 0L) == 0L) "—" else "$attPct%",
+                                    caption = "${student?.attendancePresent ?: 0}/${student?.attendanceTotal ?: 0}",
+                                    accent = AcademyTheme.semantic.success,
+                                    progress = if ((student?.attendanceTotal ?: 0L) == 0L) 0.12f else attPct / 100f
+                                ),
+                                StatMetricItem(
+                                    label = "Avg Score",
+                                    value = if (results.isEmpty()) "—" else "$avgScore%",
+                                    caption = "${results.size} test${if (results.size == 1) "" else "s"}",
+                                    accent = AcademyTheme.semantic.info,
+                                    progress = if (results.isEmpty()) 0.12f else avgScore / 100f
+                                ),
+                                StatMetricItem(
+                                    label = "Fee Due",
+                                    value = AcademyFormat.formatInr(pendingFee),
+                                    caption = if (pendingFee <= 0L) "Clear" else "Pending",
+                                    accent = if (pendingFee > 0L) AcademyTheme.semantic.warning else AcademyTheme.semantic.success,
+                                    progress = feeClearRatio,
+                                    onClick = onOpenFees
+                                )
+                            )
+                        )
                     }
                 }
-            )
-        }
-
-        // Max 3 compact KPI cards
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                KpiMetricCard(
-                    label = "Attendance",
-                    value = if ((student?.attendanceTotal ?: 0L) == 0L) "—" else "$attPct%",
-                    caption = "${student?.attendancePresent ?: 0}/${student?.attendanceTotal ?: 0}",
-                    icon = Icons.Rounded.EventAvailable,
-                    accent = AcademyTheme.semantic.success,
-                    accentContainer = AcademyTheme.semantic.successContainer,
-                    modifier = Modifier.weight(1f)
-                )
-                KpiMetricCard(
-                    label = "Avg Score",
-                    value = if (results.isEmpty()) "—" else "$avgScore%",
-                    caption = "${results.size} test${if (results.size == 1) "" else "s"}",
-                    icon = Icons.Rounded.AutoGraph,
-                    accent = AcademyTheme.semantic.info,
-                    accentContainer = AcademyTheme.semantic.infoContainer,
-                    modifier = Modifier.weight(1f)
-                )
-                KpiMetricCard(
-                    label = "Fee Due",
-                    value = AcademyFormat.formatInr(pendingFee),
-                    caption = if (pendingFee <= 0L) "Clear" else "Pending",
-                    icon = Icons.Rounded.Payments,
-                    accent = if (pendingFee > 0L) AcademyTheme.semantic.warning else AcademyTheme.semantic.success,
-                    accentContainer = if (pendingFee > 0L) AcademyTheme.semantic.warningContainer else AcademyTheme.semantic.successContainer,
-                    modifier = Modifier.weight(1f)
-                )
             }
         }
 
-        // Today's Class Timetable preview
+        // Horizontal swipeable Today's Timetable carousel
         item {
-            HubSectionHeader(
-                title = "Today's Timetable (${todaySlot.shortLabel})",
-                subtitle = "Your scheduled classes (read-only)"
-            )
+            DynamicReveal(index = 2) {
+                HubSectionHeader(
+                    title = "Today's Classes (${todaySlot.shortLabel})",
+                    subtitle = if (todayClasses.isEmpty()) "No classes today" else "Swipe for your full schedule"
+                )
+            }
         }
         item {
-            if (todayClasses.isEmpty()) {
-                HubRowItem(
-                    icon = Icons.Rounded.Schedule,
-                    title = "No classes scheduled today",
-                    subtitle = "Tap to view full weekly timetable",
-                    testTag = "student_home_timetable_preview",
-                    onClick = onOpenTimetable
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    todayClasses.forEach { slot ->
+            DynamicReveal(index = 3) {
+                if (todayClasses.isEmpty()) {
+                    HubGroupCard {
                         HubRowItem(
                             icon = Icons.Rounded.Schedule,
-                            title = slot.subject,
-                            subtitle = "${slot.startTime} – ${slot.endTime}${if (slot.teacherName.isNotBlank()) " • ${slot.teacherName}" else ""}${if (slot.room.isNotBlank()) " • ${slot.room}" else ""}",
+                            title = "No classes scheduled today",
+                            subtitle = "Tap to view full weekly timetable",
+                            grouped = true,
+                            testTag = "student_home_timetable_preview",
                             onClick = onOpenTimetable
                         )
                     }
-                }
-            }
-        }
-
-        // Upcoming Deadlines
-        item {
-            HubSectionHeader(
-                title = "Upcoming Deadlines",
-                subtitle = "Homework, quizzes, online tests & practice"
-            )
-        }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val nothingPending = pendingPdfCount == 0 && openQuizCount == 0 && openOnlineTestCount == 0 && pendingPracticeCount == 0
-                if (nothingPending) {
-                    AcademyCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("You're all caught up", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                Text(
-                                    "No pending homework, quizzes, or practice tasks right now.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            StatusPill("Clear", AcademyTheme.semantic.success, AcademyTheme.semantic.successContainer)
+                } else {
+                    val slotAccents = listOf(
+                        AcademicAmberBright,
+                        AcademyTheme.semantic.info,
+                        AcademyTheme.semantic.success,
+                        AcademyTheme.semantic.warning
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        itemsIndexed(todayClasses) { idx, slot ->
+                            val metaParts = listOfNotNull(
+                                slot.teacherName.takeIf { it.isNotBlank() },
+                                slot.room.takeIf { it.isNotBlank() }?.let { "Room $it" }
+                            )
+                            TimetableCarouselCard(
+                                subject = slot.subject,
+                                timeLabel = "${slot.startTime} – ${slot.endTime}",
+                                meta = if (metaParts.isEmpty()) "Scheduled lecture" else metaParts.joinToString(" • "),
+                                accentColor = slotAccents[idx % slotAccents.size],
+                                isNext = idx == 0,
+                                onClick = onOpenTimetable
+                            )
                         }
                     }
-                } else {
-                    if (pendingPdfCount > 0) {
-                        HubRowItem(
-                            icon = Icons.Rounded.Assignment,
-                            title = "Homework PDFs Due",
-                            subtitle = "$pendingPdfCount assignment${if (pendingPdfCount == 1) "" else "s"} awaiting upload",
-                            badgeCount = pendingPdfCount,
-                            highlightAccent = true,
-                            onClick = onOpenHomework
-                        )
+                }
+            }
+        }
+
+        // Upcoming Deadlines in ONE sleek grouped surface
+        item {
+            DynamicReveal(index = 4) {
+                HubSectionHeader(
+                    title = "Upcoming Deadlines",
+                    subtitle = "Homework, quizzes, online tests & practice"
+                )
+            }
+        }
+        item {
+            val deadlineEntries = buildList {
+                if (pendingPdfCount > 0) add("HW")
+                if (openQuizCount > 0) add("QUIZ")
+                if (openOnlineTestCount > 0) add("TEST")
+                if (pendingPracticeCount > 0) add("PRACTICE")
+            }
+            if (deadlineEntries.isEmpty()) {
+                AcademyCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("You're all caught up", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Text(
+                                "No pending homework, quizzes, or practice tasks right now.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        StatusPill("Clear", AcademyTheme.semantic.success, AcademyTheme.semantic.successContainer)
                     }
-                    if (openQuizCount > 0) {
-                        HubRowItem(
-                            icon = Icons.Rounded.Quiz,
-                            title = "Lecture Quizzes Open",
-                            subtitle = "$openQuizCount timed quiz${if (openQuizCount == 1) "" else "zes"} ready to attempt",
-                            badgeCount = openQuizCount,
-                            highlightAccent = true,
-                            onClick = onOpenLectureQuizzes
-                        )
-                    }
-                    if (openOnlineTestCount > 0) {
-                        HubRowItem(
-                            icon = Icons.Rounded.LaptopChromebook,
-                            title = "Online Home Tests",
-                            subtitle = "$openOnlineTestCount remote test${if (openOnlineTestCount == 1) "" else "s"} assigned",
-                            badgeCount = openOnlineTestCount,
-                            onClick = onOpenOnlineTests
-                        )
-                    }
-                    if (pendingPracticeCount > 0) {
-                        HubRowItem(
-                            icon = Icons.Rounded.FactCheck,
-                            title = "AI Practice Loop Pending",
-                            subtitle = "$pendingPracticeCount checked paper${if (pendingPracticeCount == 1) "" else "s"} need practice PDF upload",
-                            badgeCount = pendingPracticeCount,
-                            highlightAccent = true,
-                            onClick = onOpenCheckedPapers
-                        )
+                }
+            } else {
+                HubGroupCard {
+                    deadlineEntries.forEachIndexed { idx, key ->
+                        when (key) {
+                            "HW" -> HubRowItem(
+                                icon = Icons.Rounded.Assignment,
+                                title = "Homework PDFs Due",
+                                subtitle = "$pendingPdfCount assignment${if (pendingPdfCount == 1) "" else "s"} awaiting upload",
+                                badgeCount = pendingPdfCount,
+                                highlightAccent = true,
+                                grouped = true,
+                                onClick = onOpenHomework
+                            )
+                            "QUIZ" -> HubRowItem(
+                                icon = Icons.Rounded.Quiz,
+                                title = "Lecture Quizzes Open",
+                                subtitle = "$openQuizCount timed quiz${if (openQuizCount == 1) "" else "zes"} ready to attempt",
+                                badgeCount = openQuizCount,
+                                highlightAccent = true,
+                                grouped = true,
+                                onClick = onOpenLectureQuizzes
+                            )
+                            "TEST" -> HubRowItem(
+                                icon = Icons.Rounded.LaptopChromebook,
+                                title = "Online Home Tests",
+                                subtitle = "$openOnlineTestCount remote test${if (openOnlineTestCount == 1) "" else "s"} assigned",
+                                badgeCount = openOnlineTestCount,
+                                grouped = true,
+                                onClick = onOpenOnlineTests
+                            )
+                            "PRACTICE" -> HubRowItem(
+                                icon = Icons.Rounded.FactCheck,
+                                title = "AI Practice Loop Pending",
+                                subtitle = "$pendingPracticeCount checked paper${if (pendingPracticeCount == 1) "" else "s"} need practice PDF upload",
+                                badgeCount = pendingPracticeCount,
+                                highlightAccent = true,
+                                grouped = true,
+                                onClick = onOpenCheckedPapers
+                            )
+                        }
+                        if (idx < deadlineEntries.lastIndex) HubRowDivider()
                     }
                 }
             }
         }
 
-        // Latest Alerts / Announcements
+        // Latest Alerts / Announcements grouped cleanly
         item {
             HubSectionHeader(
-                title = "Latest Alerts & Announcements",
+                title = "Latest Announcements",
                 subtitle = "Targeted to your class & stream"
             )
         }
         item {
-            if (updates.isEmpty()) {
-                HubRowItem(
-                    icon = Icons.Rounded.Campaign,
-                    title = "No announcements yet",
-                    subtitle = "Tap to view alerts & profile",
-                    onClick = onOpenUpdates
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    updates.take(2).forEach { u ->
-                        AcademyCard(onClick = onOpenUpdates, modifier = Modifier.fillMaxWidth()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = u.title,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = u.message,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
+            HubGroupCard {
+                if (updates.isEmpty()) {
+                    HubRowItem(
+                        icon = Icons.Rounded.Campaign,
+                        title = "No announcements yet",
+                        subtitle = "Tap to view alerts & profile",
+                        grouped = true,
+                        onClick = onOpenUpdates
+                    )
+                } else {
+                    updates.take(2).forEachIndexed { idx, u ->
+                        HubRowItem(
+                            icon = Icons.Rounded.Campaign,
+                            title = u.title,
+                            subtitle = u.message,
+                            grouped = true,
+                            onClick = onOpenUpdates
+                        )
+                        if (idx < updates.take(2).lastIndex) HubRowDivider()
                     }
                 }
             }
@@ -324,7 +373,7 @@ fun StudentCleanHomeDashboard(
 }
 
 /**
- * Student Grouped Hub: Learn (Daily Work + Assessments).
+ * Student Grouped Hub: Learn (Daily Work + Featured AI Self-Check + Assessments).
  */
 @Composable
 fun StudentLearnHub(
@@ -346,11 +395,11 @@ fun StudentLearnHub(
 ) {
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
                 Text("Learn", style = MaterialTheme.typography.headlineLarge)
                 Text(
                     "Daily coursework, schedule, exams & progress graphs",
@@ -358,104 +407,115 @@ fun StudentLearnHub(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(Modifier.height(6.dp))
         }
 
         item { HubSectionHeader("Daily Work") }
         item {
-            HubRowItem(
-                icon = Icons.Rounded.Assignment,
-                title = "Homework & PDFs",
-                subtitle = "View assignments & submit your homework PDFs",
-                badgeCount = pendingPdfCount,
-                highlightAccent = pendingPdfCount > 0,
-                testTag = "hub_student_homework",
-                onClick = onOpenHomework
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.CalendarMonth,
-                title = "Attendance History",
-                subtitle = "Review your daily Present/Absent record",
-                testTag = "hub_student_attendance",
-                onClick = onOpenAttendance
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Schedule,
-                title = "Class Timetable",
-                subtitle = "View your weekly schedule (read-only)",
-                testTag = "hub_student_timetable",
-                onClick = onOpenTimetable
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = Icons.Rounded.Assignment,
+                    title = "Homework & PDFs",
+                    subtitle = "View assignments & submit your homework PDFs",
+                    badgeCount = pendingPdfCount,
+                    highlightAccent = pendingPdfCount > 0,
+                    grouped = true,
+                    testTag = "hub_student_homework",
+                    onClick = onOpenHomework
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.CalendarMonth,
+                    title = "Attendance History",
+                    subtitle = "Review your daily Present/Absent record",
+                    grouped = true,
+                    testTag = "hub_student_attendance",
+                    onClick = onOpenAttendance
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Schedule,
+                    title = "Class Timetable",
+                    subtitle = "View your weekly schedule (read-only)",
+                    grouped = true,
+                    testTag = "hub_student_timetable",
+                    onClick = onOpenTimetable
+                )
+            }
         }
 
-        item { HubSectionHeader("Assessments") }
         item {
-            HubRowItem(
-                icon = Icons.Rounded.AutoGraph,
-                title = "Test Results",
-                subtitle = "$resultsCount graded test${if (resultsCount == 1) "" else "s"} with marks & feedback",
-                testTag = "hub_student_results",
-                onClick = onOpenTestResults
-            )
+            Spacer(Modifier.height(2.dp))
+            DynamicReveal(index = 1) {
+                FeaturedHeroTile(
+                    icon = Icons.Rounded.AutoAwesome,
+                    eyebrow = "MIT Sir's AI Checker",
+                    badgeText = "Self-Check",
+                    title = "AI Paper Self-Check",
+                    subtitle = "Get red-ink style feedback & 3 practice Qs • Does NOT change marks",
+                    testTag = "student_ai_self_check_btn",
+                    onClick = onOpenAiSelfCheck
+                )
+            }
         }
+
+        item { HubSectionHeader("Assessments & Progress") }
         item {
-            HubRowItem(
-                icon = Icons.Rounded.LaptopChromebook,
-                title = "Online Home Tests",
-                subtitle = "Take assigned remote tests with timer",
-                badgeCount = openOnlineTestCount,
-                testTag = "hub_student_online_tests",
-                onClick = onOpenOnlineTests
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Quiz,
-                title = "Lecture Quizzes",
-                subtitle = "Quick timed end-of-lecture checks",
-                badgeCount = openQuizCount,
-                testTag = "hub_student_lecture_quizzes",
-                onClick = onOpenLectureQuizzes
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.FactCheck,
-                title = "Checked Papers & AI Practice Loop",
-                subtitle = "View wrong questions, 3× practice & upload PDFs",
-                badgeCount = pendingPracticeCount,
-                highlightAccent = pendingPracticeCount > 0,
-                testTag = "hub_student_checked_papers",
-                onClick = onOpenCheckedPapers
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.AutoAwesome,
-                title = "AI Paper Self-Check",
-                subtitle = "Check paper • Does NOT change marks",
-                testTag = "student_ai_self_check_btn",
-                onClick = onOpenAiSelfCheck
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.AutoGraph,
-                title = "Performance Graphs",
-                subtitle = "Interactive trends, subject charts & HW misses",
-                testTag = "hub_student_performance",
-                onClick = onOpenPerformance
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = Icons.Rounded.AutoGraph,
+                    title = "Test Results",
+                    subtitle = "$resultsCount graded test${if (resultsCount == 1) "" else "s"} with marks & feedback",
+                    grouped = true,
+                    testTag = "hub_student_results",
+                    onClick = onOpenTestResults
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.LaptopChromebook,
+                    title = "Online Home Tests",
+                    subtitle = "Take assigned remote tests with timer",
+                    badgeCount = openOnlineTestCount,
+                    grouped = true,
+                    testTag = "hub_student_online_tests",
+                    onClick = onOpenOnlineTests
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Quiz,
+                    title = "Lecture Quizzes",
+                    subtitle = "Quick timed end-of-lecture checks",
+                    badgeCount = openQuizCount,
+                    grouped = true,
+                    testTag = "hub_student_lecture_quizzes",
+                    onClick = onOpenLectureQuizzes
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.FactCheck,
+                    title = "Checked Papers & AI Practice Loop",
+                    subtitle = "View wrong questions, 3× practice & upload PDFs",
+                    badgeCount = pendingPracticeCount,
+                    highlightAccent = pendingPracticeCount > 0,
+                    grouped = true,
+                    testTag = "hub_student_checked_papers",
+                    onClick = onOpenCheckedPapers
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.AutoGraph,
+                    title = "Performance Graphs",
+                    subtitle = "Interactive trends, subject charts & HW misses",
+                    grouped = true,
+                    testTag = "hub_student_performance",
+                    onClick = onOpenPerformance
+                )
+            }
         }
     }
 }
 
 /**
- * Student Doubts Hub: Clean tabbed entry to Ask AI MIT Sir and Ask a Teacher.
+ * Student Doubts Hub: Bold asymmetric AI spotlight + clean teacher thread row.
  */
 @Composable
 fun StudentDoubtsHub(
@@ -468,11 +528,11 @@ fun StudentDoubtsHub(
 ) {
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
                 Text("Doubts", style = MaterialTheme.typography.headlineLarge)
                 Text(
                     "Instant step-by-step AI help or direct faculty threads",
@@ -480,56 +540,63 @@ fun StudentDoubtsHub(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(Modifier.height(4.dp))
         }
 
         item {
-            HubRowItem(
-                icon = Icons.Rounded.AutoAwesome,
-                title = "Ask AI MIT Sir",
-                subtitle = "Multimodal step-by-step tutor (photo, PDF & text)",
-                highlightAccent = true,
-                badgeText = "Instant",
-                testTag = "hub_student_ask_ai",
-                onClick = onOpenAiDoubtSolver
-            )
+            DynamicReveal(index = 1) {
+                FeaturedHeroTile(
+                    icon = Icons.Rounded.AutoAwesome,
+                    eyebrow = "24/7 Tutor",
+                    badgeText = "Instant",
+                    title = "Ask AI MIT Sir",
+                    subtitle = "Upload a photo, PDF, or type your question for step-by-step solutions",
+                    testTag = "hub_student_ask_ai",
+                    onClick = onOpenAiDoubtSolver
+                )
+            }
         }
 
         item {
-            HubRowItem(
-                icon = Icons.Rounded.QuestionAnswer,
-                title = "Ask a Teacher",
-                subtitle = "$pendingTeacherDoubts pending • $solvedTeacherDoubts solved • Privacy-filtered",
-                badgeCount = unreadSolutionsCount,
-                highlightAccent = unreadSolutionsCount > 0,
-                testTag = "hub_student_ask_teacher",
-                onClick = onOpenAskTeacher
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = Icons.Rounded.QuestionAnswer,
+                    title = "Ask a Teacher",
+                    subtitle = "$pendingTeacherDoubts pending • $solvedTeacherDoubts solved • Privacy-filtered",
+                    badgeCount = unreadSolutionsCount,
+                    highlightAccent = unreadSolutionsCount > 0,
+                    grouped = true,
+                    testTag = "hub_student_ask_teacher",
+                    onClick = onOpenAskTeacher
+                )
+            }
         }
 
         item {
-            AcademyCard(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        "Privacy Protection Enabled",
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                    )
-                    Text(
-                        "Personal contact details such as phone numbers, emails, and addresses are automatically masked inside Ask a Doubt threads.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Shield,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp)
+                )
+                Text(
+                    "Privacy protection is active. Phone numbers, emails, and addresses are automatically masked inside Ask a Doubt threads.",
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
 }
 
 /**
- * Student Grouped Hub: More (Fees, Exam Updates/Alerts, Apply for Leave, Profile, Theme, Sign Out).
+ * Student Grouped Hub: More (2 crisp grouped cards instead of 7 separate rectangles).
  */
 @Composable
 fun StudentMoreHub(
@@ -548,11 +615,11 @@ fun StudentMoreHub(
 
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.padding(horizontal = 4.dp)) {
                 Text("More", style = MaterialTheme.typography.headlineLarge)
                 Text(
                     "${profile.displayName} • Class ${profile.gradeInt} • ${profile.branchEnum.shortLabel}",
@@ -560,81 +627,88 @@ fun StudentMoreHub(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Spacer(Modifier.height(6.dp))
         }
 
         item { HubSectionHeader("Student Services") }
         item {
-            HubRowItem(
-                icon = Icons.Rounded.Payments,
-                title = "Fees & Online Payment",
-                subtitle = if (pendingFee > 0L) "Balance due: ${AcademyFormat.formatInr(pendingFee)} • Razorpay & receipts" else "All fees paid • View receipts",
-                badgeText = if (pendingFee > 0L) "Due" else null,
-                highlightAccent = pendingFee > 0L,
-                testTag = "hub_student_fees",
-                onClick = onOpenFees
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.NotificationsActive,
-                title = "Exam Updates & Alerts",
-                subtitle = "Targeted notices & push notifications",
-                badgeCount = unreadAlertsCount,
-                testTag = "hub_student_updates",
-                onClick = onOpenUpdates
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.EventBusy,
-                title = "Apply for Leave",
-                subtitle = "Submit advance leave request & track approval status",
-                testTag = "hub_student_apply_leave",
-                onClick = onOpenApplyLeave
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = Icons.Rounded.Payments,
+                    title = "Fees & Online Payment",
+                    subtitle = if (pendingFee > 0L) "Balance due: ${AcademyFormat.formatInr(pendingFee)} • Razorpay & receipts" else "All fees paid • View receipts",
+                    badgeText = if (pendingFee > 0L) "Due" else null,
+                    highlightAccent = pendingFee > 0L,
+                    grouped = true,
+                    testTag = "hub_student_fees",
+                    onClick = onOpenFees
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.NotificationsActive,
+                    title = "Exam Updates & Alerts",
+                    subtitle = "Targeted notices & push notifications",
+                    badgeCount = unreadAlertsCount,
+                    grouped = true,
+                    testTag = "hub_student_updates",
+                    onClick = onOpenUpdates
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.EventBusy,
+                    title = "Apply for Leave",
+                    subtitle = "Submit advance leave request & track approval status",
+                    grouped = true,
+                    testTag = "hub_student_apply_leave",
+                    onClick = onOpenApplyLeave
+                )
+            }
         }
 
         item { HubSectionHeader("Account & Appearance") }
         item {
-            HubRowItem(
-                icon = if (themeController.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                title = if (themeController.isDark) "Dark Mode Active" else "Light Mode Active",
-                subtitle = "Toggle Light / Dark theme",
-                onClick = themeController.onToggle,
-                trailing = {
-                    Switch(
-                        checked = themeController.isDark,
-                        onCheckedChange = { themeController.onSetDark(it) }
-                    )
-                }
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Person,
-                title = "My Profile & Alert Preferences",
-                subtitle = "Roll number, branch, stream & notification toggle",
-                testTag = "hub_student_profile",
-                onClick = onOpenProfile
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.Rounded.Info,
-                title = "About Anadkat Academy",
-                subtitle = "Branches & academy contact details",
-                onClick = onOpenAbout
-            )
-        }
-        item {
-            HubRowItem(
-                icon = Icons.AutoMirrored.Rounded.Logout,
-                title = "Sign Out",
-                subtitle = "Log out safely from this device",
-                testTag = "hub_student_sign_out",
-                onClick = onSignOut
-            )
+            HubGroupCard {
+                HubRowItem(
+                    icon = if (themeController.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                    title = if (themeController.isDark) "Dark Mode Active" else "Light Mode Active",
+                    subtitle = "Toggle Light / Dark theme",
+                    grouped = true,
+                    onClick = themeController.onToggle,
+                    trailing = {
+                        Switch(
+                            checked = themeController.isDark,
+                            onCheckedChange = { themeController.onSetDark(it) }
+                        )
+                    }
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Person,
+                    title = "My Profile & Alert Preferences",
+                    subtitle = "Roll number, branch, stream & notification toggle",
+                    grouped = true,
+                    testTag = "hub_student_profile",
+                    onClick = onOpenProfile
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.Rounded.Info,
+                    title = "About Anadkat Academy",
+                    subtitle = "Branches & academy contact details",
+                    grouped = true,
+                    onClick = onOpenAbout
+                )
+                HubRowDivider()
+                HubRowItem(
+                    icon = Icons.AutoMirrored.Rounded.Logout,
+                    title = "Sign Out",
+                    subtitle = "Log out safely from this device",
+                    grouped = true,
+                    iconTintOverride = AcademyTheme.semantic.danger,
+                    iconBgOverride = AcademyTheme.semantic.dangerContainer,
+                    testTag = "hub_student_sign_out",
+                    onClick = onSignOut
+                )
+            }
         }
     }
 }

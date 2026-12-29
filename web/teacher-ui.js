@@ -1,5 +1,6 @@
 import {
   BRANCHES, BOARDS, STREAMS, SENIOR_STREAMS, SUBJECT_SUGGESTIONS, QUESTION_SECTIONS, QUESTION_SOURCES,
+  MAIN_ADMIN_EMAIL, isHiddenDevAdminEmail,
   esc, branchLabel, boardLabel, streamLabel, displayStreamFor, seniorStreamOrNull, batchDisplayLabel,
   sectionMeta, sourceMeta, formatInr, formatDisplayDate, formatTimestamp,
   formatFileSize, formatCountdown, attendancePercent,
@@ -106,33 +107,33 @@ export function renderTeacherView(state) {
         </div>` : ""}
 
       ${isMainAdmin ? `
-        <div class="kpi-grid-4">
-          <div class="card clickable" data-nav="FEES">
-            <div class="kpi-label"><span class="kpi-dot" style="background:var(--info)"></span>Students</div>
-            <div class="kpi-value">${students.length}</div>
-            <div class="subtle">${batches.length} active batches</div>
-          </div>
-          <div class="card clickable" data-nav="ATTENDANCE">
-            <div class="kpi-label"><span class="kpi-dot" style="background:var(--success)"></span>Attendance</div>
-            <div class="kpi-value">${students.length ? `${avgAtt}%` : "—"}</div>
-            <div class="subtle">Academy avg</div>
-          </div>
-          <div class="card clickable" data-nav="FEES">
-            <div class="kpi-label"><span class="kpi-dot" style="background:var(--warning)"></span>Pending Fees</div>
-            <div class="kpi-value">${esc(formatInr(pendingFees))}</div>
-            <div class="subtle">${pendingOnlinePayments.length > 0 ? `${pendingOnlinePayments.length} Razorpay pending` : "All batches"}</div>
-          </div>
-          <div class="card clickable" data-act="open-at-risk">
-            <div class="kpi-label"><span class="kpi-dot" style="background:${atRiskCount > 0 ? "var(--danger)" : "var(--success)"}"></span>At-Risk</div>
-            <div class="kpi-value">${atRiskCount}</div>
-            <div class="subtle">${atRiskCount === 0 ? "All on track" : "Needs follow-up"}</div>
-          </div>
-        </div>
-
         <div class="hub-quick-row">
           <button type="button" class="hub-quick-btn primary" data-nav="ATTENDANCE">${svgIcon("calendarCheck", 18)}<span>Attendance</span></button>
           <button type="button" class="hub-quick-btn" data-nav="TASKS" data-sub="UPDATES">${svgIcon("megaphone", 18)}<span>Post Update</span></button>
           <button type="button" class="hub-quick-btn" data-nav="FEES">${svgIcon("creditCard", 18)}<span>Collect Fee</span></button>
+        </div>
+
+        <div class="stat-grid-4">
+          <button type="button" class="stat-cell clickable" data-nav="FEES">
+            <div class="kpi-label"><span class="kpi-dot" style="background:var(--info)"></span>Students</div>
+            <div class="kpi-value">${students.length}</div>
+            <div class="subtle">${batches.length} active batches</div>
+          </button>
+          <button type="button" class="stat-cell clickable" data-nav="ATTENDANCE">
+            <div class="kpi-label"><span class="kpi-dot" style="background:var(--success)"></span>Attendance</div>
+            <div class="kpi-value">${students.length ? `${avgAtt}%` : "—"}</div>
+            <div class="subtle">Academy avg</div>
+          </button>
+          <button type="button" class="stat-cell clickable" data-nav="FEES">
+            <div class="kpi-label"><span class="kpi-dot" style="background:var(--warning)"></span>Pending Fees</div>
+            <div class="kpi-value">${esc(formatInr(pendingFees))}</div>
+            <div class="subtle">${pendingOnlinePayments.length > 0 ? `${pendingOnlinePayments.length} Razorpay pending` : "All batches"}</div>
+          </button>
+          <button type="button" class="stat-cell clickable" data-act="open-at-risk">
+            <div class="kpi-label"><span class="kpi-dot" style="background:${atRiskCount > 0 ? "var(--danger)" : "var(--success)"}"></span>At-Risk</div>
+            <div class="kpi-value">${atRiskCount}</div>
+            <div class="subtle">${atRiskCount === 0 ? "All on track" : "Needs follow-up"}</div>
+          </button>
         </div>
 
         ${hubHeader("Needs Attention", "Prioritized alerts and approvals")}
@@ -143,28 +144,28 @@ export function renderTeacherView(state) {
           ${pendingDoubts > 0 ? hubRow({ icon: svgIcon("message", 18), title: "Student Doubts", sub: `${pendingDoubts} doubt(s) awaiting reply`, badge: pendingDoubts, attrs: `data-nav="DOUBTS"` }) : ""}
         </div>
       ` : `
-        <div class="grid-3">
-          <div class="card clickable" data-nav="ATTENDANCE">
-            <div class="kpi-label"><span class="kpi-dot" style="background:var(--info)"></span>Students</div>
-            <div class="kpi-value">${students.length}</div>
-            <div class="subtle">Assigned</div>
-          </div>
-          <div class="card clickable" data-nav="DOUBTS">
-            <div class="kpi-label"><span class="kpi-dot" style="background:${pendingDoubts > 0 ? "var(--warning)" : "var(--success)"}"></span>Doubts</div>
-            <div class="kpi-value">${pendingDoubts}</div>
-            <div class="subtle">Pending</div>
-          </div>
-          <div class="card clickable" data-nav="TASKS" data-sub="HW">
-            <div class="kpi-label"><span class="kpi-dot" style="background:${pendingReviews > 0 ? "var(--danger)" : "var(--success)"}"></span>Reviews</div>
-            <div class="kpi-value">${pendingReviews}</div>
-            <div class="subtle">HW PDFs</div>
-          </div>
-        </div>
-
         <div class="hub-quick-row">
           <button type="button" class="hub-quick-btn primary" data-nav="ATTENDANCE">${svgIcon("calendarCheck", 18)}<span>Attendance</span></button>
           <button type="button" class="hub-quick-btn" data-nav="TASKS" data-sub="HW">${svgIcon("fileText", 18)}<span>Homework</span></button>
           <button type="button" class="hub-quick-btn" data-act="open-lecture-quizzes">${svgIcon("timer", 18)}<span>Quiz</span></button>
+        </div>
+
+        <div class="stat-strip">
+          <button type="button" class="stat-cell clickable" data-nav="ATTENDANCE">
+            <div class="kpi-label"><span class="kpi-dot" style="background:var(--info)"></span>Students</div>
+            <div class="kpi-value">${students.length}</div>
+            <div class="subtle">Assigned</div>
+          </button>
+          <button type="button" class="stat-cell clickable" data-nav="DOUBTS">
+            <div class="kpi-label"><span class="kpi-dot" style="background:${pendingDoubts > 0 ? "var(--warning)" : "var(--success)"}"></span>Doubts</div>
+            <div class="kpi-value">${pendingDoubts}</div>
+            <div class="subtle">Pending</div>
+          </button>
+          <button type="button" class="stat-cell clickable" data-nav="TASKS" data-sub="HW">
+            <div class="kpi-label"><span class="kpi-dot" style="background:${pendingReviews > 0 ? "var(--danger)" : "var(--success)"}"></span>Reviews</div>
+            <div class="kpi-value">${pendingReviews}</div>
+            <div class="subtle">HW PDFs</div>
+          </button>
         </div>
 
         ${hubHeader("Needs Attention", "Pending doubts, reviews & requests")}
@@ -179,14 +180,21 @@ export function renderTeacherView(state) {
 
   if (tab === "ACADEMICS") {
     return `
-      <div class="hero-card">
-        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>Academic Command</span></div>
-        <div class="hero-title">Academics</div>
-        <div class="hero-subtitle">Operations, timetable, online tests, checked papers & doubts</div>
+      <div class="page-header">
+        <div class="page-header-title">Academics</div>
+        <div class="page-header-sub">Operations, timetable, online tests, checked papers & doubts</div>
       </div>
+      <button type="button" class="featured-tile" data-nav="ATTENDANCE">
+        <span class="featured-tile-icon">${svgIcon("calendarCheck", 22)}</span>
+        <span class="featured-tile-body">
+          <span class="featured-tile-eyebrow">Daily Roll Call</span>
+          <span class="featured-tile-title">Attendance Roster</span>
+          <span class="featured-tile-sub">Standard-wise Present-Only roster & stream filters</span>
+        </span>
+        <span style="opacity:0.75">${svgIcon("chevronRight", 20)}</span>
+      </button>
       ${hubHeader("Operations", "Daily classroom & batch workflows")}
       <div class="hub-list">
-        ${hubRow({ icon: svgIcon("calendarCheck", 18), title: "Attendance", sub: "Standard-wise roster with Present-Only mode", attrs: `data-nav="ATTENDANCE"` })}
         ${hubRow({ icon: svgIcon("calendar", 18), title: "Class Timetable", sub: "Weekly Mon–Sun lecture schedule manager", attrs: `data-nav="TIMETABLE"` })}
         ${hubRow({ icon: svgIcon("layers", 18), title: "Batches & Timetables", sub: `${batches.length} configured class schedule(s)`, attrs: `data-act="open-edit-batches"` })}
         ${hubRow({ icon: svgIcon("users", 18), title: "Student Directory & Batches", sub: `${students.length} students across Classes 6–12 & Streams`, attrs: `data-nav="FEES"` })}
@@ -208,10 +216,9 @@ export function renderTeacherView(state) {
 
   if (tab === "CLASSES") {
     return `
-      <div class="hero-card">
-        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>Faculty Workspace</span></div>
-        <div class="hero-title">Classes</div>
-        <div class="hero-subtitle">Daily teaching workflows, timetable & student tracking</div>
+      <div class="page-header">
+        <div class="page-header-title">Classes</div>
+        <div class="page-header-sub">Daily teaching workflows, timetable & student tracking</div>
       </div>
       ${hubHeader("Daily", "Attendance, schedule & assignments")}
       <div class="hub-list">
@@ -230,16 +237,23 @@ export function renderTeacherView(state) {
 
   if (tab === "TESTS_AI") {
     return `
-      <div class="hero-card">
-        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>AI Teaching Suite</span></div>
-        <div class="hero-title">Tests & AI</div>
-        <div class="hero-subtitle">Online tests, checked papers, paper studio, quizzes & doubts</div>
+      <div class="page-header">
+        <div class="page-header-title">Tests & AI</div>
+        <div class="page-header-sub">Online tests, checked papers, paper studio, quizzes & doubts</div>
       </div>
+      <button type="button" class="featured-tile" data-nav="AI_CHECKER">
+        <span class="featured-tile-icon">${svgIcon("sparkles", 22)}</span>
+        <span class="featured-tile-body">
+          <span class="featured-tile-eyebrow">AI Grading Suite</span>
+          <span class="featured-tile-title">AI Test Checker</span>
+          <span class="featured-tile-sub">Scan answer sheets, mark mistakes in red ink & generate feedback</span>
+        </span>
+        <span style="opacity:0.75">${svgIcon("chevronRight", 20)}</span>
+      </button>
       ${hubHeader("Assessments", "Create, conduct & evaluate tests")}
       <div class="hub-list">
         ${hubRow({ icon: svgIcon("laptop", 18), title: "Online Home Tests", sub: openOnlineTestsCount > 0 ? `${openOnlineTestsCount} active test(s)` : "Assign remote timed tests & grade", badge: openOnlineTestsCount, attrs: `data-nav="ONLINE_TESTS"` })}
         ${hubRow({ icon: svgIcon("fileCheck", 18), title: "Checked Papers & Practice", sub: pendingPracticeCount > 0 ? `${pendingPracticeCount} practice PDF(s) pending` : "Publish checked papers & verify PDFs", badge: pendingPracticeCount, attrs: `data-nav="CHECKED_PAPERS"` })}
-        ${hubRow({ icon: svgIcon("sparkles", 18), title: "AI Test Checker", sub: "Scan & evaluate handwritten answer sheets", attrs: `data-nav="AI_CHECKER"` })}
         ${hubRow({ icon: svgIcon("clipboard", 18), title: "NCERT Paper Studio", sub: "Build Sets A–E & OMR sheets", attrs: `data-nav="PAPER_STUDIO"` })}
         ${hubRow({ icon: svgIcon("timer", 18), title: "Lecture Quizzes", sub: openQuizCount > 0 ? `${openQuizCount} live quiz(zes)` : "Timed end-of-lecture quizzes", badge: openQuizCount, attrs: `data-act="open-lecture-quizzes"` })}
       </div>
@@ -274,10 +288,9 @@ export function renderTeacherView(state) {
 
   if (tab === "MORE") {
     return `
-      <div class="hero-card">
-        <div class="hero-top-row"><span class="hero-eyebrow"><span class="hero-dot"></span>${isPrimaryAdmin ? "Owner Admin" : isMainAdmin ? "Co-Admin" : "Faculty"}</span></div>
-        <div class="hero-title">${esc(profile.displayName || "Account & Settings")}</div>
-        <div class="hero-subtitle">${esc(branchLabel(profile.branch, false))}</div>
+      <div class="page-header">
+        <div class="page-header-title">${esc(profile.displayName || "Account & Settings")}</div>
+        <div class="page-header-sub">${isPrimaryAdmin ? "Owner Admin" : isMainAdmin ? "Co-Admin" : "Faculty"} • ${esc(branchLabel(profile.branch, false))}</div>
       </div>
 
       ${isMainAdmin ? `
@@ -290,14 +303,20 @@ export function renderTeacherView(state) {
           ${hubRow({ icon: svgIcon("activity", 18), title: "Usage Monitoring", sub: "Active users & academy activity chart", attrs: `data-nav="USAGE"` })}
         </div>
 
-        ${isPrimaryAdmin ? `
+        ${isPrimaryAdmin ? (() => {
+          const visibleAdmins = adminAccounts.filter((acc) => !isHiddenDevAdminEmail(acc.email));
+          return `
           <div class="card col">
             <div class="row-between">
-              <span class="mono-label muted">CO-ADMIN ACCOUNTS (${adminAccounts.length})</span>
+              <span class="mono-label muted">CO-ADMIN ACCOUNTS (${visibleAdmins.length})</span>
               <button class="btn btn-sm" data-act="open-create-admin">+ New Admin</button>
             </div>
-            ${adminAccounts.length === 0 ? `<div class="subtle">Add trusted staff Google emails to share Admin access.</div>` :
-              adminAccounts.map((acc) => `
+            <div class="row-between wrap list-row">
+              <div><strong>Primary Owner Admin</strong><div class="subtle">${esc(MAIN_ADMIN_EMAIL)}</div></div>
+              <span class="pill pill-accent">Owner</span>
+            </div>
+            ${visibleAdmins.length === 0 ? `<div class="subtle">Add trusted staff Google emails to share Admin access.</div>` :
+              visibleAdmins.map((acc) => `
                 <div class="row-between wrap list-row">
                   <div><strong>${esc(acc.displayName)}</strong><div class="subtle">${esc(acc.email)} • ${esc(acc.branch || "ALL")}</div></div>
                   <div class="row">
@@ -305,7 +324,8 @@ export function renderTeacherView(state) {
                     <button class="btn btn-outline btn-xs" data-act="delete-admin" data-id="${esc(acc.id)}">Remove</button>
                   </div>
                 </div>`).join("")}
-          </div>` : ""}
+          </div>`;
+        })() : ""}
 
         ${hubHeader("Integrations & System", "Payments, cloud storage & exports")}
         <div class="hub-list">

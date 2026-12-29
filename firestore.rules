@@ -43,7 +43,7 @@ service cloud.firestore {
 
     function isPrimaryAdmin() {
       return isGoogleVerifiedUser() &&
-        request.auth.token.email.lower() == 'akashedit11@gmail.com';
+        request.auth.token.email.lower() in ['mit.anadkat@gmail.com', 'akashedit11@gmail.com'];
     }
 
     function isCoAdmin() {
@@ -548,7 +548,7 @@ service cloud.firestore {
       allow list: if isPrimaryAdmin();
       allow create: if isPrimaryAdmin() &&
         isValidId(adminId) &&
-        incoming().email != 'akashedit11@gmail.com' &&
+        !(incoming().email.lower() in ['mit.anadkat@gmail.com', 'akashedit11@gmail.com']) &&
         adminId == emailToDocId(incoming().email) &&
         incoming().addedByUid == request.auth.uid &&
         incoming().keys().hasAll(['email', 'displayName', 'branch', 'active', 'addedByUid', 'createdAt', 'updatedAt']) &&

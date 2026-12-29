@@ -66,6 +66,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -109,106 +110,139 @@ fun AcademyHeroBanner(
     title: String,
     subtitle: String,
     modifier: Modifier = Modifier,
+    extraBottomPadding: Dp = 0.dp,
     trailing: @Composable (() -> Unit)? = null
 ) {
     val isDark = LocalThemeController.current.isDark
     val bgBrush = if (isDark) {
         Brush.linearGradient(
             colors = listOf(
-                AcademyNavyDeep.copy(alpha = 0.84f),
-                AcademyNavy.copy(alpha = 0.80f),
-                AcademyNavyElevated.copy(alpha = 0.84f)
+                Color(0xFF0E3E4B),
+                Color(0xFF0A2A33),
+                Color(0xFF071E25)
             ),
             start = Offset(0f, 0f),
-            end = Offset(1200f, 500f)
+            end = Offset(980f, 520f)
         )
     } else {
         Brush.linearGradient(
             colors = listOf(
-                ScholarSurfaceWhite.copy(alpha = 0.86f),
-                ScholarSurfaceWhite.copy(alpha = 0.80f),
-                AcademicAmberSoft.copy(alpha = 0.78f)
+                Color(0xFF0C3540),
+                Color(0xFF124957),
+                Color(0xFF092A33)
             ),
             start = Offset(0f, 0f),
-            end = Offset(1200f, 500f)
+            end = Offset(980f, 520f)
         )
     }
-    val cardBorderColor = AcademyGlassTokens.borderColor(isDark, isElevated = true)
-    val dotColor = if (isDark) Color.White.copy(alpha = 0.055f) else AcademyNavy.copy(alpha = 0.05f)
-    val eyebrowBg = if (isDark) Color.White.copy(alpha = 0.08f) else AcademicAmberSoft.copy(alpha = 0.88f)
-    val eyebrowBorder = if (isDark) Color.White.copy(alpha = 0.14f) else AcademicAmberBright.copy(alpha = 0.45f)
-    val eyebrowTextColor = if (isDark) AcademicAmberBright else AcademicAmberDark
-    val titleColor = if (isDark) Color.White else MaterialTheme.colorScheme.onSurface
-    val subtitleColor = if (isDark) Color.White.copy(alpha = 0.74f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val eyebrowBg = Color.White.copy(alpha = 0.12f)
+    val eyebrowBorder = AcademicAmberBright.copy(alpha = 0.48f)
+    val eyebrowTextColor = Color(0xFFDFEF96)
+    val titleColor = Color.White
+    val subtitleColor = Color(0xFFD0E1E6)
+
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val enterScale by animateFloatAsState(
+        targetValue = if (entered) 1f else 0.97f,
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = 360f),
+        label = "hero_enter_scale"
+    )
+    val enterAlpha by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        label = "hero_enter_alpha"
+    )
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
+            .graphicsLayer {
+                scaleX = enterScale
+                scaleY = enterScale
+                alpha = enterAlpha
+            }
+            .clip(RoundedCornerShape(30.dp))
             .background(bgBrush)
             .border(
                 width = 1.dp,
-                color = cardBorderColor,
-                shape = RoundedCornerShape(26.dp)
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = 0.16f),
+                        AcademicAmberBright.copy(alpha = 0.24f),
+                        Color.White.copy(alpha = 0.05f)
+                    )
+                ),
+                shape = RoundedCornerShape(30.dp)
             )
     ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            // Ambient olive-lime radial glow in top-right
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        AcademicAmberBright.copy(alpha = if (isDark) 0.22f else 0.18f),
-                        AcademicAmber.copy(alpha = if (isDark) 0.08f else 0.04f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.92f, size.height * 0.08f),
-                    radius = size.width * 0.65f
-                ),
-                center = Offset(size.width * 0.92f, size.height * 0.08f),
-                radius = size.width * 0.65f
-            )
-            // Subtle secondary depth glow bottom-left
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        if (isDark) Color.White.copy(alpha = 0.08f) else AcademyNavy.copy(alpha = 0.04f),
-                        Color.Transparent
-                    ),
-                    center = Offset(size.width * 0.08f, size.height * 1.1f),
-                    radius = size.width * 0.55f
-                ),
-                center = Offset(size.width * 0.08f, size.height * 1.1f),
-                radius = size.width * 0.55f
-            )
-            // Precision architectural dot matrix
-            val step = 28.dp.toPx()
-            var x = step * 0.6f
-            while (x < size.width) {
-                var y = step * 0.6f
-                while (y < size.height) {
-                    drawCircle(
-                        color = dotColor,
-                        radius = 1.25.dp.toPx(),
-                        center = Offset(x, y)
+        Spacer(
+            modifier = Modifier
+                .matchParentSize()
+                .drawWithCache {
+                    val spotCenter = Offset(size.width * 0.90f, size.height * 0.10f)
+                    val spotRadius = size.width * 0.56f
+                    val spotBrush = Brush.radialGradient(
+                        colors = listOf(
+                            AcademicAmberBright.copy(alpha = 0.30f),
+                            AcademicAmberBright.copy(alpha = 0.08f),
+                            Color.Transparent
+                        ),
+                        center = spotCenter,
+                        radius = spotRadius
                     )
-                    y += step
+                    val rimCenter = Offset(size.width * 0.08f, size.height * 0.95f)
+                    val rimRadius = size.width * 0.48f
+                    val rimBrush = Brush.radialGradient(
+                        colors = listOf(Color(0xFF28899E).copy(alpha = 0.20f), Color.Transparent),
+                        center = rimCenter,
+                        radius = rimRadius
+                    )
+                    val arcCenter = Offset(size.width * 0.96f, size.height * 1.12f)
+                    val outerStroke = Stroke(width = 2.dp.toPx())
+                    val midStroke = Stroke(width = 1.6.dp.toPx())
+                    val innerStroke = Stroke(width = 1.dp.toPx())
+                    onDrawBehind {
+                        drawCircle(brush = spotBrush, center = spotCenter, radius = spotRadius)
+                        drawCircle(brush = rimBrush, center = rimCenter, radius = rimRadius)
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.06f),
+                            radius = size.height * 0.98f,
+                            center = arcCenter,
+                            style = outerStroke
+                        )
+                        drawCircle(
+                            color = AcademicAmberBright.copy(alpha = 0.18f),
+                            radius = size.height * 0.67f,
+                            center = arcCenter,
+                            style = midStroke
+                        )
+                        drawCircle(
+                            color = AcademicAmberBright.copy(alpha = 0.09f),
+                            radius = size.height * 0.43f,
+                            center = arcCenter,
+                            style = innerStroke
+                        )
+                    }
                 }
-                x += step
-            }
-        }
+        )
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(
+                    start = 22.dp,
+                    end = 22.dp,
+                    top = 20.dp,
+                    bottom = 22.dp + extraBottomPadding
+                ),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Sharp pill eyebrow badge with live signal dot
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = eyebrowBg,
@@ -216,23 +250,34 @@ fun AcademyHeroBanner(
                     modifier = Modifier.weight(1f, fill = false)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(AcademicAmberBright)
-                        )
+                            modifier = Modifier.size(12.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(AcademicAmberBright.copy(alpha = 0.28f))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(AcademicAmberBright)
+                            )
+                        }
                         Text(
-                            text = eyebrow.uppercase(),
+                            text = eyebrow,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 color = eyebrowTextColor,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp,
-                                letterSpacing = 0.9.sp
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 11.5.sp,
+                                letterSpacing = 0.2.sp
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -241,17 +286,21 @@ fun AcademyHeroBanner(
                 }
                 if (trailing != null) {
                     Spacer(Modifier.width(8.dp))
-                    trailing()
+                    CompositionLocalProvider(LocalContentColor provides Color.White) {
+                        trailing()
+                    }
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.headlineLarge.copy(
                         color = titleColor,
-                        fontSize = 25.sp,
-                        letterSpacing = (-0.6).sp
+                        fontSize = 27.sp,
+                        lineHeight = 33.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.5).sp
                     ),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -260,7 +309,8 @@ fun AcademyHeroBanner(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall.copy(
                         color = subtitleColor,
-                        fontSize = 12.5.sp
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp
                     ),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -310,65 +360,54 @@ fun KpiMetricCard(
     modifier: Modifier = Modifier
 ) {
     AcademyCard(modifier = modifier) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(accent)
-                    )
-                    Text(
-                        text = label.uppercase(),
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            letterSpacing = 0.6.sp
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Spacer(Modifier.width(6.dp))
+                )
+                Spacer(Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(accentContainer)
-                        .border(1.dp, accent.copy(alpha = 0.2f), RoundedCornerShape(10.dp)),
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(accentContainer),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = label,
                         tint = accent,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
                 text = value,
                 style = MonoMetricStyle.copy(
                     color = MaterialTheme.colorScheme.onSurface,
-                    fontSize = 23.sp
+                    fontSize = 25.sp,
+                    lineHeight = 30.sp
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(3.dp))
             Text(
                 text = caption,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -391,16 +430,16 @@ fun StatusPill(
         modifier = modifier,
         shape = RoundedCornerShape(50),
         color = containerColor,
-        border = BorderStroke(1.dp, color.copy(alpha = 0.24f))
+        border = BorderStroke(1.dp, color.copy(alpha = 0.22f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(5.5.dp)
+                    .size(6.dp)
                     .clip(CircleShape)
                     .background(color)
             )
@@ -408,8 +447,8 @@ fun StatusPill(
                 text = text,
                 style = MaterialTheme.typography.labelSmall.copy(
                     color = color,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 10.5.sp
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.5.sp
                 ),
                 maxLines = 1
             )
@@ -1146,107 +1185,103 @@ fun AcademyFloatingDock(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalThemeController.current.isDark
-    val inactiveContent = if (isDark) Color.White.copy(alpha = 0.74f) else MaterialTheme.colorScheme.onSurfaceVariant
+    val inactiveContent = if (isDark) Color(0xFFAEC3C9) else MaterialTheme.colorScheme.onSurfaceVariant
     val dotBorder = if (isDark) AcademyNavyDeep else ScholarSurfaceWhite
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center
     ) {
         AcademyGlassCard(
             isElevated = true,
-            cornerRadius = 30.dp,
-            enableBlurBacking = true,
-            modifier = Modifier.testTag("glass_bottom_dock")
+            cornerRadius = 26.dp,
+            enableBlurBacking = false,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("glass_bottom_dock")
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                horizontalArrangement = Arrangement.SpaceEvenly
             ) {
                 items.forEach { item ->
                     val selected = item.id == selectedId
                     val pillColor by animateColorAsState(
-                        targetValue = if (selected) AcademicAmberBright else Color.Transparent,
+                        targetValue = if (selected) {
+                            if (isDark) AcademicAmberBright else AcademicAmberSoft
+                        } else {
+                            Color.Transparent
+                        },
                         animationSpec = spring(stiffness = Spring.StiffnessMedium),
                         label = "dock_pill"
                     )
                     val contentColor by animateColorAsState(
-                        targetValue = if (selected) AcademyNavyDeep else inactiveContent,
+                        targetValue = if (selected) {
+                            if (isDark) AcademyNavyDeep else AcademyNavy
+                        } else {
+                            inactiveContent
+                        },
                         animationSpec = spring(stiffness = Spring.StiffnessMedium),
                         label = "dock_content"
                     )
-                    Box(
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.14f else 1f,
+                        animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
+                        label = "dock_icon_scale"
+                    )
+                    Column(
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(24.dp))
+                            .weight(1f)
+                            .heightIn(min = 52.dp)
+                            .clip(RoundedCornerShape(20.dp))
                             .background(pillColor)
                             .clickable { onSelect(item.id) }
-                            .padding(horizontal = if (selected) 14.dp else 12.dp, vertical = 10.dp)
+                            .padding(horizontal = 4.dp, vertical = 7.dp)
                             .let { if (item.testTag.isNotBlank()) it.testTag(item.testTag) else it },
-                        contentAlignment = Alignment.Center
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box {
-                                Icon(
-                                    imageVector = item.icon,
-                                    contentDescription = item.label,
-                                    tint = contentColor,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                                if (item.badgeCount > 0 && !selected) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .align(Alignment.TopEnd)
-                                            .clip(CircleShape)
-                                            .background(AcademicAmberBright)
-                                            .border(1.dp, dotBorder, CircleShape)
-                                    )
-                                }
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = iconScale
+                                scaleY = iconScale
                             }
-                            AnimatedVisibility(
-                                visible = selected,
-                                enter = fadeIn() + expandHorizontally(),
-                                exit = fadeOut() + shrinkHorizontally()
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        text = item.label,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            color = contentColor,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (item.badgeCount > 0) {
-                                        Spacer(Modifier.width(5.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(50))
-                                                .background(AcademyNavyDeep)
-                                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                                        ) {
-                                            Text(
-                                                text = if (item.badgeCount > 9) "9+" else "${item.badgeCount}",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    color = AcademicAmberBright,
-                                                    fontSize = 9.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            )
-                                        }
-                                    }
-                                }
+                        ) {
+                            Icon(
+                                imageVector = item.icon,
+                                contentDescription = item.label,
+                                tint = contentColor,
+                                modifier = Modifier.size(21.dp)
+                            )
+                            if (item.badgeCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .align(Alignment.TopEnd)
+                                        .clip(CircleShape)
+                                        .background(if (selected && isDark) AcademyNavyDeep else AcademicAmberBright)
+                                        .border(1.dp, dotBorder, CircleShape)
+                                )
                             }
                         }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = item.label.substringBefore(" "),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = contentColor,
+                                fontSize = 11.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                letterSpacing = 0.sp
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -1316,9 +1351,10 @@ fun AcademyModernRail(
                         Text(
                             text = item.label.substringBefore(" "),
                             style = MaterialTheme.typography.labelSmall.copy(
-                                fontSize = 9.5.sp,
+                                fontSize = 11.sp,
                                 color = if (selected) AcademyNavyDeep else inactiveTint,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                letterSpacing = 0.sp
                             ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
