@@ -58,8 +58,9 @@ export function renderStudentView(state) {
   const submittedQuizIds = new Set((state.quizAttempts || []).filter((a) => a.status === "SUBMITTED").map((a) => a.quizId));
   const openQuizCount = (state.lectureQuizzes || []).filter((q) => quizMatchesStudent(q, profile, student) && isQuizOpen(q) && !submittedQuizIds.has(q.id)).length;
 
-  const sHubHeader = (title, sub = "") => `
+  const sHubHeader = (title, sub = "", eyebrow = "", accentColor = "") => `
     <div class="hub-section-header">
+      ${eyebrow ? `<div class="hub-eyebrow" ${accentColor ? `style="--eyebrow-color:${accentColor}"` : ""}>${esc(eyebrow)}</div>` : ""}
       <div class="hub-section-title">${esc(title)}</div>
       ${sub ? `<div class="hub-section-sub">${esc(sub)}</div>` : ""}
     </div>`;
@@ -103,65 +104,73 @@ export function renderStudentView(state) {
   if (tab === "HOME") {
     const latestTwo = myUpdates.slice(0, 2);
     body = `
-      <div class="hero-card">
-        <div class="hero-top-row">
-          <span class="hero-eyebrow"><span class="hero-dot"></span>${esc(batchDisplayLabel(profile.board, profile.grade, profile.stream, profile.branch))}</span>
-          <div class="hero-actions mobile-only" style="display:flex">
-            <button class="icon-btn" data-act="toggle-theme" title="Toggle theme" aria-label="Toggle theme">${svgIcon(state.dark ? "sun" : "moon", 18)}</button>
-            <button class="icon-btn" data-act="sign-out" title="Sign out" aria-label="Sign out">${svgIcon("logout", 18)}</button>
+      <div class="grid-12">
+        <div class="col-12">
+          <div class="hero-card">
+            <div class="hero-top-row">
+              <span class="hero-eyebrow"><span class="hero-dot"></span>${esc(batchDisplayLabel(profile.board, profile.grade, profile.stream, profile.branch))}</span>
+              <div class="hero-actions mobile-only" style="display:flex">
+                <button class="icon-btn" data-act="toggle-theme" title="Toggle theme" aria-label="Toggle theme">${svgIcon(state.dark ? "sun" : "moon", 18)}</button>
+                <button class="icon-btn" data-act="sign-out" title="Sign out" aria-label="Sign out">${svgIcon("logout", 18)}</button>
+              </div>
+            </div>
+            <div class="hero-body">
+              <div class="flex-1">
+                <div class="hero-title">Hello, ${esc((profile.displayName || "Student").split(" ")[0])}</div>
+                <div class="hero-subtitle">${profile.rollNumber ? `Roll #${esc(profile.rollNumber)} • ` : ""}${esc(branchLabel(profile.branch, false))}</div>
+              </div>
+              ${renderDonutSvg(attPct, 64)}
+            </div>
+          </div>
+
+          <div class="stat-strip stagger-reveal" style="--stagger-i:1">
+            <button type="button" class="stat-cell clickable" data-nav="ATTENDANCE">
+              <div class="kpi-label"><span class="kpi-dot" style="background:var(--accent-1)"></span>Attendance</div>
+              <div class="kpi-value">${(Number(student?.attendanceTotal) || 0) === 0 ? "—" : `${attPct}%`}</div>
+              <div class="subtle">${Number(student?.attendancePresent) || 0}/${Number(student?.attendanceTotal) || 0}</div>
+            </button>
+            <button type="button" class="stat-cell clickable" data-nav="STUDY" data-sub="RESULTS">
+              <div class="kpi-label"><span class="kpi-dot" style="background:var(--accent-2)"></span>Avg Score</div>
+              <div class="kpi-value">${results.length ? `${avgScore}%` : "—"}</div>
+              <div class="subtle">${results.length} test(s)</div>
+            </button>
+            <button type="button" class="stat-cell clickable" data-nav="FEES">
+              <div class="kpi-label"><span class="kpi-dot" style="background:${pendingFee > 0 ? "var(--accent-3)" : "var(--accent-1)"}"></span>Fee Due</div>
+              <div class="kpi-value">${esc(formatInr(pendingFee))}</div>
+              <div class="subtle">${pendingFee > 0 ? "Pending" : "Clear"}</div>
+            </button>
           </div>
         </div>
-        <div class="hero-body">
-          <div class="flex-1">
-            <div class="hero-title">Hello, ${esc((profile.displayName || "Student").split(" ")[0])}</div>
-            <div class="hero-subtitle">${profile.rollNumber ? `Roll #${esc(profile.rollNumber)} • ` : ""}${esc(branchLabel(profile.branch, false))}</div>
+
+        ${notifOff ? `
+          <div class="col-12 card row-between wrap stagger-reveal" style="--stagger-i:2">
+            <div class="flex-1">
+              <div class="mono-label" style="color:var(--accent-1-ink)">ALERTS PAUSED</div>
+              <div class="subtle">Enable notifications for doubt replies, exam dates & fee confirmations.</div>
+            </div>
+            <button class="btn btn-sm" data-act="req-notif">Enable Alerts</button>
+          </div>` : ""}
+
+        <div class="col-7 grid-12-stack stagger-reveal" style="--stagger-i:2">
+          ${sHubHeader("Upcoming Deadlines", "Homework PDFs & timed lecture quizzes", "Action Queue", "var(--accent-3)")}
+          <div class="hub-list">
+            ${pendingPdfCount === 0 && openQuizCount === 0
+              ? `<div class="hub-row" style="cursor:default"><span class="hub-row-body"><span class="hub-row-title">You're all caught up</span><span class="hub-row-sub">No pending homework or quizzes right now.</span></span><span class="pill pill-success">Clear</span></div>`
+              : `
+                ${pendingPdfCount > 0 ? sHubRow({ icon: svgIcon("fileText", 18), title: "Homework PDFs Due", sub: `${pendingPdfCount} assignment(s) awaiting upload`, badge: pendingPdfCount, highlight: true, attrs: `data-nav="STUDY"` }) : ""}
+                ${openQuizCount > 0 ? sHubRow({ icon: svgIcon("timer", 18), title: "Lecture Quizzes Open", sub: `${openQuizCount} timed quiz(zes) ready to attempt`, badge: openQuizCount, highlight: true, attrs: `data-act="open-lecture-quizzes"` }) : ""}
+              `}
           </div>
-          ${renderDonutSvg(attPct, 64)}
         </div>
-      </div>
 
-      ${notifOff ? `
-        <div class="card row-between wrap">
-          <div class="flex-1">
-            <div class="mono-label" style="color:var(--accent)">ALERTS PAUSED</div>
-            <div class="subtle">Enable notifications for doubt replies, exam dates & fee confirmations.</div>
+        <div class="col-5 grid-12-stack stagger-reveal" style="--stagger-i:3">
+          ${sHubHeader("Latest Alerts", "Recent announcements from the academy", "Updates", "var(--accent-1)")}
+          <div class="hub-list">
+            ${latestTwo.length === 0
+              ? sHubRow({ icon: svgIcon("megaphone", 18), title: "No recent announcements", sub: "Tap to view alerts archive", attrs: `data-nav="ALERTS"` })
+              : latestTwo.map((u) => sHubRow({ icon: svgIcon("megaphone", 18), title: u.title || "Academy Update", sub: u.message || "", attrs: `data-nav="ALERTS"` })).join("")}
           </div>
-          <button class="btn btn-sm" data-act="req-notif">Enable Alerts</button>
-        </div>` : ""}
-
-      <div class="stat-strip">
-        <button type="button" class="stat-cell clickable" data-nav="ATTENDANCE">
-          <div class="kpi-label"><span class="kpi-dot" style="background:var(--success)"></span>Attendance</div>
-          <div class="kpi-value">${(Number(student?.attendanceTotal) || 0) === 0 ? "—" : `${attPct}%`}</div>
-          <div class="subtle">${Number(student?.attendancePresent) || 0}/${Number(student?.attendanceTotal) || 0}</div>
-        </button>
-        <button type="button" class="stat-cell clickable" data-nav="STUDY" data-sub="RESULTS">
-          <div class="kpi-label"><span class="kpi-dot" style="background:var(--info)"></span>Avg Score</div>
-          <div class="kpi-value">${results.length ? `${avgScore}%` : "—"}</div>
-          <div class="subtle">${results.length} test(s)</div>
-        </button>
-        <button type="button" class="stat-cell clickable" data-nav="FEES">
-          <div class="kpi-label"><span class="kpi-dot" style="background:${pendingFee > 0 ? "var(--warning)" : "var(--success)"}"></span>Fee Due</div>
-          <div class="kpi-value">${esc(formatInr(pendingFee))}</div>
-          <div class="subtle">${pendingFee > 0 ? "Pending" : "Clear"}</div>
-        </button>
-      </div>
-
-      ${sHubHeader("Upcoming Deadlines", "Homework PDFs & timed lecture quizzes")}
-      <div class="hub-list">
-        ${pendingPdfCount === 0 && openQuizCount === 0
-          ? `<div class="hub-row" style="cursor:default"><span class="hub-row-body"><span class="hub-row-title">You're all caught up</span><span class="hub-row-sub">No pending homework or quizzes right now.</span></span><span class="pill pill-success">Clear</span></div>`
-          : `
-            ${pendingPdfCount > 0 ? sHubRow({ icon: svgIcon("fileText", 18), title: "Homework PDFs Due", sub: `${pendingPdfCount} assignment(s) awaiting upload`, badge: pendingPdfCount, highlight: true, attrs: `data-nav="STUDY"` }) : ""}
-            ${openQuizCount > 0 ? sHubRow({ icon: svgIcon("timer", 18), title: "Lecture Quizzes Open", sub: `${openQuizCount} timed quiz(zes) ready to attempt`, badge: openQuizCount, highlight: true, attrs: `data-act="open-lecture-quizzes"` }) : ""}
-          `}
-      </div>
-
-      ${sHubHeader("Latest Alerts", "Recent announcements from the academy")}
-      <div class="hub-list">
-        ${latestTwo.length === 0
-          ? sHubRow({ icon: svgIcon("megaphone", 18), title: "No recent announcements", sub: "Tap to view alerts archive", attrs: `data-nav="ALERTS"` })
-          : latestTwo.map((u) => sHubRow({ icon: svgIcon("megaphone", 18), title: u.title || "Academy Update", sub: u.message || "", attrs: `data-nav="ALERTS"` })).join("")}
+        </div>
       </div>
     `;
   } else if (tab === "LEARN") {

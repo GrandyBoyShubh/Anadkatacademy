@@ -27,15 +27,15 @@ import {
   extractDriveFileId, uploadVideoToDriveBridge, loadRazorpayCheckoutScript, tsMillis,
   generateInviteCode6, installmentStatusInfo, buildPdfChunksFromImages
 } from "./data.js";
-import { renderStudentView, studentDockItems } from "./student-ui.js?v=23";
-import { renderTeacherView, teacherDockItems } from "./teacher-ui.js?v=23";
-import { renderParentView, parentDockItems } from "./parent-ui.js?v=20";
+import { renderStudentView, studentDockItems } from "./student-ui.js?v=24";
+import { renderTeacherView, teacherDockItems } from "./teacher-ui.js?v=25";
+import { renderParentView, parentDockItems } from "./parent-ui.js?v=24";
 import {
   renderActivePopupOverlay, todayDayId, safeParseJsonArray, formatRemainingSeconds
 } from "./student-features.js";
 import {
   renderAboutModal, renderNotifModal, renderRazorpaySettingsModal,
-  renderDriveBridgeSettingsModal, renderVideoPlayerModal,
+  renderDriveBridgeSettingsModal, renderAiBridgeSettingsModal, renderVideoPlayerModal,
   renderEditStudentProfileModal, renderEditStudentModal,
   renderEditTeacherProfileModal, renderBatchesModal, renderExportModal,
   renderCreateAdminModal, renderUploadSubmissionModal, renderCreateHomeworkModal,
@@ -45,7 +45,7 @@ import {
   renderSolveDoubtModal, renderAddQuestionModal, renderImportQuestionsCsvModal,
   renderPrintPaperModal, renderAbsentAlertsSummaryModal,
   renderUploadPracticePdfModal, renderMessagingGatewayModal
-} from "./modals.js?v=23";
+} from "./modals.js?v=25";
 import {
   renderQuizEditorModal, renderQuizResultsModal,
   decodeQuizQuestions, gradeQuizQuestions, quizDeadlineMillis, formatQuizCountdown
@@ -116,6 +116,7 @@ const state = {
   razorpayPublic: null,
   razorpayAdminSecret: "",
   driveBridge: null,
+  aiBridge: null,
   onlinePaymentLogs: [],
   questionBank: [],
   qbGrade: "ALL",
@@ -637,6 +638,7 @@ function render() {
       </aside>
 
       <div class="main-col">
+        <div class="scroll-progress-bar" aria-hidden="true"></div>
         <header class="desktop-topbar">
           <div class="topbar-title-wrap">
             <h2>${esc(pageHeading(isTeacher, activeTab, isParent))}</h2>
@@ -673,6 +675,7 @@ function renderModal() {
   else if (m === "NOTIF") html = renderNotifModal(state);
   else if (m === "RAZORPAY_SETUP") html = renderRazorpaySettingsModal(state);
   else if (m === "DRIVE_SETUP") html = renderDriveBridgeSettingsModal(state);
+  else if (m === "AI_SETUP") html = renderAiBridgeSettingsModal(state);
   else if (m === "VIDEO_PLAYER" && p) html = renderVideoPlayerModal(p, state.videoMode);
   else if (m === "EDIT_STUDENT") html = renderEditStudentProfileModal(state.profile);
   else if (m === "EDIT_STU_ADMIN" && p) html = renderEditStudentModal(p);
@@ -801,6 +804,11 @@ function startDataListeners(user) {
   // Shared public Razorpay bridge config (no secret)
   safeSub(doc(db, "academyConfig", "razorpayBridge"), (snap) => {
     state.razorpayPublic = snap.exists() ? snap.data() : null;
+    render();
+  });
+  // Shared free Spark-plan Gemini AI bridge URL (API key stays inside Apps Script)
+  safeSub(doc(db, "academyConfig", "aiBridge"), (snap) => {
+    state.aiBridge = snap.exists() ? snap.data() : null;
     render();
   });
 
@@ -1514,6 +1522,12 @@ document.addEventListener("click", async (e) => {
       const secret = document.getElementById("drv-cfg-secret")?.value?.trim();
       const res = await postToBridge(url, { action: "ping", secret });
       toast(res.message || "Connected to 5 TB Google Drive!"); return;
+    }
+    if (act === "open-ai-setup") { state.modal = "AI_SETUP"; renderModal(); return; }
+    if (act === "test-ai-bridge") {
+      const url = document.getElementById("ai-cfg-url")?.value?.trim();
+      const res = await postToBridge(url, { action: "ping" });
+      toast(res.message || "Gemini AI Bridge connected!"); return;
     }
     if (act === "video-mode") { state.videoMode = val; renderModal(); return; }
     if (act === "play-doubt-video") {
@@ -2702,6 +2716,19 @@ document.addEventListener("submit", async (e) => {
       return;
     }
 
+    if (form.id === "form-ai-config") {
+      const webAppUrl = g("webAppUrl");
+      const enabled = Boolean(form.querySelector('input[name="enabled"]')?.checked);
+      if (!isValidAppsScriptUrl(webAppUrl)) { toast("Enter a valid Apps Script /exec URL.", true); return; }
+      const ping = await postToBridge(webAppUrl, { action: "ping" });
+      await setDoc(doc(db, "academyConfig", "aiBridge"), {
+        webAppUrl, enabled, updatedAt: serverTimestamp(), updatedByUid: state.user.uid
+      });
+      state.modal = null; renderModal();
+      toast(ping.message || "Gemini AI Bridge saved!");
+      return;
+    }
+
     if (form.id === "form-new-doubt") {
       const subject = g("subject");
       const [teacherUid, teacherName] = g("teacherUid").split("|");
@@ -2919,8 +2946,9 @@ document.addEventListener("submit", async (e) => {
     }
 
     if (form.id === "form-ai-check-paper") {
-      if (!functions) {
-        state.aiCheckerError = "Firebase Functions is not initialized. Check firebase-config.js.";
+      const aiBridgeUrl = state.aiBridge?.enabled !== false ? state.aiBridge?.webAppUrl : "";
+      if (!aiBridgeUrl && !functions) {
+        state.aiCheckerError = "AI is not configured yet. Ask Admin to connect Gemini AI Bridge under More → Gemini AI Bridge (Free).";
         render(); return;
       }
       const isTeacher = state.profile?.role === "TEACHER" || state.isMainAdmin;
@@ -2954,10 +2982,9 @@ document.addEventListener("submit", async (e) => {
 
       try {
         const filesPayload = await readFilesAsAiPayload(qFiles, aFiles);
-        const fn = httpsCallable(functions, "aiCheckPaper", { timeout: 120000 });
         const stu = studentId ? state.students.find((s) => s.id === studentId) : null;
         const resolvedBoard = stu ? `${stu.board || board}` : board;
-        const res = await fn({
+        const reqPayload = {
           files: filesPayload.map((f) => ({
             fileName: f.fileName,
             mimeType: f.mimeType,
@@ -2972,8 +2999,21 @@ document.addEventListener("submit", async (e) => {
           strictness,
           answerKeyNotes,
           isStudentSelfCheck
-        });
-        const report = res.data;
+        };
+        let report;
+        if (aiBridgeUrl) {
+          const idToken = state.user ? await state.user.getIdToken() : "";
+          const bridgeRes = await postToBridge(aiBridgeUrl, {
+            action: "aiCheckPaper",
+            idToken,
+            ...reqPayload
+          });
+          report = bridgeRes.report;
+        } else {
+          const fn = httpsCallable(functions, "aiCheckPaper", { timeout: 120000 });
+          const res = await fn(reqPayload);
+          report = res.data;
+        }
         const meta = {
           testTitle,
           subject,
@@ -2990,8 +3030,8 @@ document.addEventListener("submit", async (e) => {
         toast("AI paper checking complete!");
       } catch (err) {
         const msg = err?.message || "AI checking failed.";
-        state.aiCheckerError = msg.includes("internal") || msg.includes("not-found") || msg.includes("CORS")
-          ? `${msg} (Make sure GEMINI_API_KEY secret is set and Cloud Functions are deployed: firebase functions:secrets:set GEMINI_API_KEY && firebase deploy --only functions)`
+        state.aiCheckerError = !aiBridgeUrl && (msg.includes("internal") || msg.includes("not-found") || msg.includes("CORS"))
+          ? `${msg} (Connect the free Apps Script bridge under Admin → More → Gemini AI Bridge (Free), or deploy Cloud Functions on Blaze.)`
           : msg;
         toast("AI checking failed.", true);
       } finally {
@@ -3002,8 +3042,9 @@ document.addEventListener("submit", async (e) => {
     }
 
     if (form.id === "form-ai-ask-doubt") {
-      if (!functions) {
-        state.aiDoubtError = "Firebase Functions is not initialized.";
+      const aiBridgeUrl = state.aiBridge?.enabled !== false ? state.aiBridge?.webAppUrl : "";
+      if (!aiBridgeUrl && !functions) {
+        state.aiDoubtError = "AI is not configured yet. Ask Admin to connect Gemini AI Bridge under More → Gemini AI Bridge (Free).";
         render(); return;
       }
       const subject = g("subject") || "General";
@@ -3027,22 +3068,34 @@ document.addEventListener("submit", async (e) => {
       render();
       try {
         const attachment = file ? await readSingleFileForAi(file, "ANSWER_SHEET") : null;
-        const fn = httpsCallable(functions, "aiAskDoubt", { timeout: 90000 });
-        const res = await fn({
+        const reqPayload = {
           subject,
           board: state.profile?.board || "CBSE",
           grade: String(state.profile?.grade || ""),
           questionText,
           history: historyForCall,
           attachment: attachment ? { mimeType: attachment.mimeType, dataBase64: attachment.dataBase64 } : null
-        });
-        const reply = res.data?.reply || "No response received.";
+        };
+        let reply;
+        if (aiBridgeUrl) {
+          const idToken = state.user ? await state.user.getIdToken() : "";
+          const bridgeRes = await postToBridge(aiBridgeUrl, {
+            action: "aiAskDoubt",
+            idToken,
+            ...reqPayload
+          });
+          reply = bridgeRes.reply || "No response received.";
+        } else {
+          const fn = httpsCallable(functions, "aiAskDoubt", { timeout: 90000 });
+          const res = await fn(reqPayload);
+          reply = res.data?.reply || "No response received.";
+        }
         state.aiDoubtMessages = [...state.aiDoubtMessages, { role: "model", text: reply }];
         form.reset();
       } catch (err) {
         const msg = err?.message || "Failed to reach AI MIT Sir.";
-        state.aiDoubtError = msg.includes("internal") || msg.includes("not-found") || msg.includes("CORS")
-          ? `${msg} (Deploy Functions with GEMINI_API_KEY secret: firebase functions:secrets:set GEMINI_API_KEY && firebase deploy --only functions)`
+        state.aiDoubtError = !aiBridgeUrl && (msg.includes("internal") || msg.includes("not-found") || msg.includes("CORS"))
+          ? `${msg} (Connect the free Apps Script bridge under Admin → More → Gemini AI Bridge (Free), or deploy Cloud Functions on Blaze.)`
           : msg;
         toast("AI request failed.", true);
       } finally {
@@ -3796,3 +3849,26 @@ if (!isFirebaseConfigured()) {
     }, (err) => { console.warn("Profile sub:", err?.message); dismissBootOverlay(); });
   });
 }
+
+// ---------- Scroll-Linked Motion (Lite-Motion Passive rAF Listener) ----------
+(() => {
+  if (typeof window === "undefined") return;
+  let scrollRaf = 0;
+  const rootStyle = document.documentElement.style;
+  const syncScrollVars = () => {
+    scrollRaf = 0;
+    const scrollTop = Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
+    const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    const clampedHero = Math.min(220, scrollTop);
+    rootStyle.setProperty("--scroll-y", String(Math.round(clampedHero)));
+    rootStyle.setProperty("--scroll-ratio", (clampedHero / 220).toFixed(3));
+    rootStyle.setProperty("--scroll-progress", Math.min(1, scrollTop / maxScroll).toFixed(3));
+  };
+  const onScroll = () => {
+    if (scrollRaf) return;
+    scrollRaf = window.requestAnimationFrame(syncScrollVars);
+  };
+  window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("resize", onScroll, { passive: true });
+  syncScrollVars();
+})();

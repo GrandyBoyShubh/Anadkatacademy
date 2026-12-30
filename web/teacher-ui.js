@@ -26,7 +26,7 @@ export function renderTeacherView(state) {
     profile, isMainAdmin, isPrimaryAdmin, batches, students, attendance,
     homework, submissions, results, updates, testRequests, teacherRequests,
     adminAccounts, doubts, questionBank, onlinePaymentLogs, razorpayPublic,
-    razorpayAdminSecret, driveBridge
+    razorpayAdminSecret, driveBridge, aiBridge
   } = state;
   const tab = state.teacherTab || "HOME";
   const pendingDoubts = doubts.filter((d) => d.status === "PENDING").length;
@@ -37,6 +37,7 @@ export function renderTeacherView(state) {
     : testRequests.filter((t) => t.status === "PENDING").length;
   const rzpConfigured = Boolean(razorpayPublic?.webAppUrl && razorpayAdminSecret);
   const driveConfigured = Boolean(driveBridge?.webAppUrl && driveBridge?.bridgeSecret);
+  const aiConfigured = Boolean(aiBridge?.webAppUrl && aiBridge?.enabled !== false);
 
   const notifOff = typeof Notification !== "undefined" && Notification.permission !== "granted" && profile.alertsEnabled !== false;
   if (state.showLectureQuizzes) {
@@ -56,8 +57,9 @@ export function renderTeacherView(state) {
   const pendingTeachers = teacherRequests.filter((t) => t.uid !== profile.uid && t.roleStatus === "PENDING");
   const pendingTestReqs = testRequests.filter((t) => t.status === "PENDING");
 
-  const hubHeader = (title, sub = "") => `
+  const hubHeader = (title, sub = "", eyebrow = "", accentColor = "") => `
     <div class="hub-section-header">
+      ${eyebrow ? `<div class="hub-eyebrow" ${accentColor ? `style="--eyebrow-color:${accentColor}"` : ""}>${esc(eyebrow)}</div>` : ""}
       <div class="hub-section-title">${esc(title)}</div>
       ${sub ? `<div class="hub-section-sub">${esc(sub)}</div>` : ""}
     </div>`;
@@ -80,101 +82,115 @@ export function renderTeacherView(state) {
     const avgAtt = students.length ? Math.round(students.reduce((a, s) => a + attendancePercent(s), 0) / students.length) : 0;
 
     return `
-      <div class="hero-card">
-        <div class="hero-top-row">
-          <span class="hero-eyebrow"><span class="hero-dot"></span>${esc(eyebrow)}</span>
-          <div class="hero-actions mobile-only" style="display:flex">
-            <button class="icon-btn" data-act="open-notif-modal" title="Notifications" aria-label="Notifications">${svgIcon("bell", 18)}</button>
-            <button class="icon-btn" data-act="toggle-theme" title="Toggle theme" aria-label="Toggle theme">${svgIcon(state.dark ? "sun" : "moon", 18)}</button>
-            <button class="icon-btn" data-act="sign-out" title="Sign out" aria-label="Sign out">${svgIcon("logout", 18)}</button>
+      <div class="grid-12">
+        <div class="col-12">
+          <div class="hero-card">
+            <div class="hero-top-row">
+              <span class="hero-eyebrow"><span class="hero-dot"></span>${esc(eyebrow)}</span>
+              <div class="hero-actions mobile-only" style="display:flex">
+                <button class="icon-btn" data-act="open-notif-modal" title="Notifications" aria-label="Notifications">${svgIcon("bell", 18)}</button>
+                <button class="icon-btn" data-act="toggle-theme" title="Toggle theme" aria-label="Toggle theme">${svgIcon(state.dark ? "sun" : "moon", 18)}</button>
+                <button class="icon-btn" data-act="sign-out" title="Sign out" aria-label="Sign out">${svgIcon("logout", 18)}</button>
+              </div>
+            </div>
+            <div class="row-between wrap">
+              <div>
+                <div class="hero-title">Welcome, ${esc((profile.displayName || "Faculty").split(" ")[0])}</div>
+                <div class="hero-subtitle">${students.length} students • ${batches.length} batches • Grades 6–12</div>
+              </div>
+            </div>
           </div>
+
+          ${isMainAdmin ? `
+            <div class="hub-quick-row stagger-reveal" style="--stagger-i:1">
+              <button type="button" class="hub-quick-btn primary" data-nav="ATTENDANCE">${svgIcon("calendarCheck", 18)}<span>Attendance</span></button>
+              <button type="button" class="hub-quick-btn" data-nav="TASKS" data-sub="UPDATES">${svgIcon("megaphone", 18)}<span>Post Update</span></button>
+              <button type="button" class="hub-quick-btn" data-nav="FEES">${svgIcon("creditCard", 18)}<span>Collect Fee</span></button>
+            </div>
+          ` : `
+            <div class="hub-quick-row stagger-reveal" style="--stagger-i:1">
+              <button type="button" class="hub-quick-btn primary" data-nav="ATTENDANCE">${svgIcon("calendarCheck", 18)}<span>Attendance</span></button>
+              <button type="button" class="hub-quick-btn" data-nav="TASKS" data-sub="HW">${svgIcon("fileText", 18)}<span>Homework</span></button>
+              <button type="button" class="hub-quick-btn" data-act="open-lecture-quizzes">${svgIcon("timer", 18)}<span>Quiz</span></button>
+            </div>
+          `}
         </div>
-        <div class="row-between wrap">
-          <div>
-            <div class="hero-title">Welcome, ${esc((profile.displayName || "Faculty").split(" ")[0])}</div>
-            <div class="hero-subtitle">${students.length} students • ${batches.length} batches • Grades 6–12</div>
+
+        ${notifOff ? `
+          <div class="col-12 card row-between wrap stagger-reveal" style="--stagger-i:2">
+            <div class="flex-1">
+              <div class="mono-label" style="color:var(--accent-1-ink)">ALERTS OFF</div>
+              <div class="subtle">Turn on alerts for new doubts, follow-ups, and fee confirmations.</div>
+            </div>
+            <button class="btn btn-sm" data-act="req-notif">Enable</button>
+          </div>` : ""}
+
+        ${isMainAdmin ? `
+          <div class="col-7 grid-12-stack stagger-reveal" style="--stagger-i:2">
+            <div class="stat-grid-4">
+              <button type="button" class="stat-cell clickable" data-nav="FEES">
+                <div class="kpi-label"><span class="kpi-dot" style="background:var(--accent-2)"></span>Students</div>
+                <div class="kpi-value">${students.length}</div>
+                <div class="subtle">${batches.length} active batches</div>
+              </button>
+              <button type="button" class="stat-cell clickable" data-nav="ATTENDANCE">
+                <div class="kpi-label"><span class="kpi-dot" style="background:var(--accent-1)"></span>Attendance</div>
+                <div class="kpi-value">${students.length ? `${avgAtt}%` : "—"}</div>
+                <div class="subtle">Academy avg</div>
+              </button>
+              <button type="button" class="stat-cell clickable" data-nav="FEES">
+                <div class="kpi-label"><span class="kpi-dot" style="background:var(--accent-3)"></span>Pending Fees</div>
+                <div class="kpi-value">${esc(formatInr(pendingFees))}</div>
+                <div class="subtle">${pendingOnlinePayments.length > 0 ? `${pendingOnlinePayments.length} Razorpay pending` : "All batches"}</div>
+              </button>
+              <button type="button" class="stat-cell clickable" data-act="open-at-risk">
+                <div class="kpi-label"><span class="kpi-dot" style="background:${atRiskCount > 0 ? "var(--danger)" : "var(--accent-1)"}"></span>At-Risk</div>
+                <div class="kpi-value">${atRiskCount}</div>
+                <div class="subtle">${atRiskCount === 0 ? "All on track" : "Needs follow-up"}</div>
+              </button>
+            </div>
           </div>
-        </div>
+
+          <div class="col-5 grid-12-stack stagger-reveal" style="--stagger-i:3">
+            ${hubHeader("Needs Attention", "Prioritized alerts and approvals", "Action Queue", "var(--accent-3)")}
+            <div class="hub-list">
+              ${hubRow({ icon: svgIcon("inbox", 18), title: "Admin Inbox", sub: `${openInboxCount} open alert(s) • ${pendingTeachers.length} teacher • ${pendingOnlinePayments.length} payment(s)`, badge: openInboxCount + pendingTeachers.length + pendingOnlinePayments.length, highlight: (openInboxCount + pendingTeachers.length + pendingOnlinePayments.length) > 0, attrs: `data-nav="INBOX"` })}
+              ${atRiskCount > 0 ? hubRow({ icon: svgIcon("alertTriangle", 18), title: "At-Risk Students", sub: `${atRiskCount} flagged for attendance, score or fees`, badge: atRiskCount, highlight: true, attrs: `data-act="open-at-risk"` }) : ""}
+              ${pendingLeaveCount > 0 ? hubRow({ icon: svgIcon("calendarX", 18), title: "Pending Leave Requests", sub: `${pendingLeaveCount} request(s) awaiting review`, badge: pendingLeaveCount, highlight: true, attrs: `data-nav="LEAVE"` }) : ""}
+              ${pendingDoubts > 0 ? hubRow({ icon: svgIcon("message", 18), title: "Student Doubts", sub: `${pendingDoubts} doubt(s) awaiting reply`, badge: pendingDoubts, attrs: `data-nav="DOUBTS"` }) : ""}
+            </div>
+          </div>
+        ` : `
+          <div class="col-7 grid-12-stack stagger-reveal" style="--stagger-i:2">
+            <div class="stat-strip">
+              <button type="button" class="stat-cell clickable" data-nav="ATTENDANCE">
+                <div class="kpi-label"><span class="kpi-dot" style="background:var(--accent-2)"></span>Students</div>
+                <div class="kpi-value">${students.length}</div>
+                <div class="subtle">Assigned</div>
+              </button>
+              <button type="button" class="stat-cell clickable" data-nav="DOUBTS">
+                <div class="kpi-label"><span class="kpi-dot" style="background:${pendingDoubts > 0 ? "var(--accent-3)" : "var(--accent-1)"}"></span>Doubts</div>
+                <div class="kpi-value">${pendingDoubts}</div>
+                <div class="subtle">Pending</div>
+              </button>
+              <button type="button" class="stat-cell clickable" data-nav="TASKS" data-sub="HW">
+                <div class="kpi-label"><span class="kpi-dot" style="background:var(--accent-1)"></span>Reviews</div>
+                <div class="kpi-value">${pendingReviews}</div>
+                <div class="subtle">HW PDFs</div>
+              </button>
+            </div>
+          </div>
+
+          <div class="col-5 grid-12-stack stagger-reveal" style="--stagger-i:3">
+            ${hubHeader("Needs Attention", "Pending doubts, reviews & requests", "Action Queue", "var(--accent-3)")}
+            <div class="hub-list">
+              ${hubRow({ icon: svgIcon("message", 18), title: "Ask a Doubt Inbox", sub: pendingDoubts > 0 ? `${pendingDoubts} pending student doubt(s)` : "All doubts answered", badge: pendingDoubts, highlight: pendingDoubts > 0, attrs: `data-nav="DOUBTS"` })}
+              ${pendingReviews > 0 ? hubRow({ icon: svgIcon("clipboard", 18), title: "Homework Submissions", sub: `${pendingReviews} PDF(s) ready to review`, badge: pendingReviews, highlight: true, attrs: `data-nav="TASKS" data-sub="HW"` }) : ""}
+              ${pendingTestReqs.length > 0 ? hubRow({ icon: svgIcon("calendar", 18), title: "Test Requests", sub: `${pendingTestReqs.length} request(s) awaiting status`, badge: pendingTestReqs.length, attrs: `data-nav="TASKS" data-sub="UPDATES"` }) : ""}
+            </div>
+          </div>
+        `}
       </div>
-
-      ${notifOff ? `
-        <div class="card row-between wrap">
-          <div class="flex-1">
-            <div class="mono-label" style="color:var(--accent)">ALERTS OFF</div>
-            <div class="subtle">Turn on alerts for new doubts, follow-ups, and fee confirmations.</div>
-          </div>
-          <button class="btn btn-sm" data-act="req-notif">Enable</button>
-        </div>` : ""}
-
-      ${isMainAdmin ? `
-        <div class="hub-quick-row">
-          <button type="button" class="hub-quick-btn primary" data-nav="ATTENDANCE">${svgIcon("calendarCheck", 18)}<span>Attendance</span></button>
-          <button type="button" class="hub-quick-btn" data-nav="TASKS" data-sub="UPDATES">${svgIcon("megaphone", 18)}<span>Post Update</span></button>
-          <button type="button" class="hub-quick-btn" data-nav="FEES">${svgIcon("creditCard", 18)}<span>Collect Fee</span></button>
-        </div>
-
-        <div class="stat-grid-4">
-          <button type="button" class="stat-cell clickable" data-nav="FEES">
-            <div class="kpi-label"><span class="kpi-dot" style="background:var(--info)"></span>Students</div>
-            <div class="kpi-value">${students.length}</div>
-            <div class="subtle">${batches.length} active batches</div>
-          </button>
-          <button type="button" class="stat-cell clickable" data-nav="ATTENDANCE">
-            <div class="kpi-label"><span class="kpi-dot" style="background:var(--success)"></span>Attendance</div>
-            <div class="kpi-value">${students.length ? `${avgAtt}%` : "—"}</div>
-            <div class="subtle">Academy avg</div>
-          </button>
-          <button type="button" class="stat-cell clickable" data-nav="FEES">
-            <div class="kpi-label"><span class="kpi-dot" style="background:var(--warning)"></span>Pending Fees</div>
-            <div class="kpi-value">${esc(formatInr(pendingFees))}</div>
-            <div class="subtle">${pendingOnlinePayments.length > 0 ? `${pendingOnlinePayments.length} Razorpay pending` : "All batches"}</div>
-          </button>
-          <button type="button" class="stat-cell clickable" data-act="open-at-risk">
-            <div class="kpi-label"><span class="kpi-dot" style="background:${atRiskCount > 0 ? "var(--danger)" : "var(--success)"}"></span>At-Risk</div>
-            <div class="kpi-value">${atRiskCount}</div>
-            <div class="subtle">${atRiskCount === 0 ? "All on track" : "Needs follow-up"}</div>
-          </button>
-        </div>
-
-        ${hubHeader("Needs Attention", "Prioritized alerts and approvals")}
-        <div class="hub-list">
-          ${hubRow({ icon: svgIcon("inbox", 18), title: "Admin Inbox", sub: `${openInboxCount} open alert(s) • ${pendingTeachers.length} teacher • ${pendingOnlinePayments.length} payment(s)`, badge: openInboxCount + pendingTeachers.length + pendingOnlinePayments.length, highlight: (openInboxCount + pendingTeachers.length + pendingOnlinePayments.length) > 0, attrs: `data-nav="INBOX"` })}
-          ${atRiskCount > 0 ? hubRow({ icon: svgIcon("alertTriangle", 18), title: "At-Risk Students", sub: `${atRiskCount} flagged for attendance, score or fees`, badge: atRiskCount, highlight: true, attrs: `data-act="open-at-risk"` }) : ""}
-          ${pendingLeaveCount > 0 ? hubRow({ icon: svgIcon("calendarX", 18), title: "Pending Leave Requests", sub: `${pendingLeaveCount} request(s) awaiting review`, badge: pendingLeaveCount, highlight: true, attrs: `data-nav="LEAVE"` }) : ""}
-          ${pendingDoubts > 0 ? hubRow({ icon: svgIcon("message", 18), title: "Student Doubts", sub: `${pendingDoubts} doubt(s) awaiting reply`, badge: pendingDoubts, attrs: `data-nav="DOUBTS"` }) : ""}
-        </div>
-      ` : `
-        <div class="hub-quick-row">
-          <button type="button" class="hub-quick-btn primary" data-nav="ATTENDANCE">${svgIcon("calendarCheck", 18)}<span>Attendance</span></button>
-          <button type="button" class="hub-quick-btn" data-nav="TASKS" data-sub="HW">${svgIcon("fileText", 18)}<span>Homework</span></button>
-          <button type="button" class="hub-quick-btn" data-act="open-lecture-quizzes">${svgIcon("timer", 18)}<span>Quiz</span></button>
-        </div>
-
-        <div class="stat-strip">
-          <button type="button" class="stat-cell clickable" data-nav="ATTENDANCE">
-            <div class="kpi-label"><span class="kpi-dot" style="background:var(--info)"></span>Students</div>
-            <div class="kpi-value">${students.length}</div>
-            <div class="subtle">Assigned</div>
-          </button>
-          <button type="button" class="stat-cell clickable" data-nav="DOUBTS">
-            <div class="kpi-label"><span class="kpi-dot" style="background:${pendingDoubts > 0 ? "var(--warning)" : "var(--success)"}"></span>Doubts</div>
-            <div class="kpi-value">${pendingDoubts}</div>
-            <div class="subtle">Pending</div>
-          </button>
-          <button type="button" class="stat-cell clickable" data-nav="TASKS" data-sub="HW">
-            <div class="kpi-label"><span class="kpi-dot" style="background:${pendingReviews > 0 ? "var(--danger)" : "var(--success)"}"></span>Reviews</div>
-            <div class="kpi-value">${pendingReviews}</div>
-            <div class="subtle">HW PDFs</div>
-          </button>
-        </div>
-
-        ${hubHeader("Needs Attention", "Pending doubts, reviews & requests")}
-        <div class="hub-list">
-          ${hubRow({ icon: svgIcon("message", 18), title: "Ask a Doubt Inbox", sub: pendingDoubts > 0 ? `${pendingDoubts} pending student doubt(s)` : "All doubts answered", badge: pendingDoubts, highlight: pendingDoubts > 0, attrs: `data-nav="DOUBTS"` })}
-          ${pendingReviews > 0 ? hubRow({ icon: svgIcon("clipboard", 18), title: "Homework Submissions", sub: `${pendingReviews} PDF(s) ready to review`, badge: pendingReviews, highlight: true, attrs: `data-nav="TASKS" data-sub="HW"` }) : ""}
-          ${pendingTestReqs.length > 0 ? hubRow({ icon: svgIcon("calendar", 18), title: "Test Requests", sub: `${pendingTestReqs.length} request(s) awaiting status`, badge: pendingTestReqs.length, attrs: `data-nav="TASKS" data-sub="UPDATES"` }) : ""}
-        </div>
-      `}
     `;
   }
 
@@ -332,6 +348,7 @@ export function renderTeacherView(state) {
           ${hubRow({ icon: svgIcon("creditCard", 18), title: "Razorpay Settings", sub: rzpConfigured ? `Connected (${String(razorpayPublic.mode || "test").toUpperCase()})` : "Not configured yet", attrs: `data-act="open-razorpay-setup"` })}
           ${hubRow({ icon: svgIcon("smartphone", 18), title: "Messaging Gateway Settings", sub: "WhatsApp/SMS absent alert setup (Not configured yet)", attrs: `data-act="open-messaging-gateway"` })}
           ${hubRow({ icon: svgIcon("cloud", 18), title: "Google Drive Bridge", sub: driveConfigured ? "Connected for video solutions" : "Not configured yet", attrs: `data-act="open-drive-setup"` })}
+          ${hubRow({ icon: svgIcon("sparkles", 18), title: "Gemini AI Bridge (Free)", sub: aiConfigured ? "Connected for Paper Checker & Ask AI" : "Setup for free Spark plan (no Blaze)", attrs: `data-act="open-ai-setup"` })}
           ${hubRow({ icon: svgIcon("bell", 18), title: "Notification Settings", sub: "Browser alert preferences", attrs: `data-act="open-notif-modal"` })}
           ${hubRow({ icon: svgIcon("download", 18), title: "Export Reports", sub: "Download PDF & CSV summaries", attrs: `data-act="open-export"` })}
         </div>

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.Icons
@@ -64,9 +65,11 @@ import com.example.ui.components.HubGroupCard
 import com.example.ui.components.HubRowDivider
 import com.example.ui.components.HubRowItem
 import com.example.ui.components.HubSectionHeader
+import com.example.ui.components.ScrollProgressBar
 import com.example.ui.components.StatMetricItem
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TimetableCarouselCard
+import com.example.ui.components.scrollLinkedHero
 import com.example.ui.theme.AcademicAmberBright
 import com.example.ui.theme.AcademyTheme
 import com.example.ui.theme.LocalThemeController
@@ -131,87 +134,92 @@ fun StudentCleanHomeDashboard(
         append(" • ${profile.branchEnum.shortLabel}")
     }
 
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            val totalFee = (student?.totalAnnualFee ?: 0L).coerceAtLeast(1L)
-            val paidFee = (student?.paidFee ?: 0L).coerceAtLeast(0L)
-            val feeClearRatio = if ((student?.totalAnnualFee ?: 0L) <= 0L) 1f else (paidFee.toFloat() / totalFee.toFloat()).coerceIn(0.08f, 1f)
-            Column(modifier = Modifier.fillMaxWidth()) {
-                AcademyHeroBanner(
-                    eyebrow = classLabel,
-                    title = "Hello, ${profile.displayName.substringBefore(" ").ifBlank { "Student" }}",
-                    subtitle = if (profile.rollNumber.isNotBlank()) "Roll #${profile.rollNumber} • Today is ${todaySlot.fullLabel}" else "Today is ${todaySlot.fullLabel}",
-                    extraBottomPadding = 26.dp,
-                    trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            ThemeModeIconButton(tint = Color.White)
-                            AttendanceDonutRing(
-                                percentage = attPct,
-                                size = 54.dp,
-                                trackColor = Color.White.copy(alpha = 0.22f),
-                                textColor = Color.White
-                            )
-                        }
-                    }
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .zIndex(2f)
-                        .padding(horizontal = 10.dp)
-                        .layout { measurable, constraints ->
-                            val placeable = measurable.measure(constraints)
-                            val overlapPx = 28.dp.roundToPx()
-                            layout(placeable.width, (placeable.height - overlapPx).coerceAtLeast(0)) {
-                                placeable.placeRelative(0, -overlapPx)
+    val listState = rememberLazyListState()
+    Box(modifier = modifier) {
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                val totalFee = (student?.totalAnnualFee ?: 0L).coerceAtLeast(1L)
+                val paidFee = (student?.paidFee ?: 0L).coerceAtLeast(0L)
+                val feeClearRatio = if ((student?.totalAnnualFee ?: 0L) <= 0L) 1f else (paidFee.toFloat() / totalFee.toFloat()).coerceIn(0.08f, 1f)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    AcademyHeroBanner(
+                        eyebrow = classLabel,
+                        title = "Hello, ${profile.displayName.substringBefore(" ").ifBlank { "Student" }}",
+                        subtitle = if (profile.rollNumber.isNotBlank()) "Roll #${profile.rollNumber} • Today is ${todaySlot.fullLabel}" else "Today is ${todaySlot.fullLabel}",
+                        extraBottomPadding = 26.dp,
+                        modifier = Modifier.scrollLinkedHero(listState),
+                        trailing = {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                ThemeModeIconButton(tint = Color.White)
+                                AttendanceDonutRing(
+                                    percentage = attPct,
+                                    size = 54.dp,
+                                    trackColor = Color.White.copy(alpha = 0.22f),
+                                    textColor = Color.White
+                                )
                             }
                         }
-                ) {
-                    DynamicReveal(index = 1) {
-                        DynamicStatStrip(
-                            items = listOf(
-                                StatMetricItem(
-                                    label = "Attendance",
-                                    value = if ((student?.attendanceTotal ?: 0L) == 0L) "—" else "$attPct%",
-                                    caption = "${student?.attendancePresent ?: 0}/${student?.attendanceTotal ?: 0}",
-                                    accent = AcademyTheme.semantic.success,
-                                    progress = if ((student?.attendanceTotal ?: 0L) == 0L) 0.12f else attPct / 100f
-                                ),
-                                StatMetricItem(
-                                    label = "Avg Score",
-                                    value = if (results.isEmpty()) "—" else "$avgScore%",
-                                    caption = "${results.size} test${if (results.size == 1) "" else "s"}",
-                                    accent = AcademyTheme.semantic.info,
-                                    progress = if (results.isEmpty()) 0.12f else avgScore / 100f
-                                ),
-                                StatMetricItem(
-                                    label = "Fee Due",
-                                    value = AcademyFormat.formatInr(pendingFee),
-                                    caption = if (pendingFee <= 0L) "Clear" else "Pending",
-                                    accent = if (pendingFee > 0L) AcademyTheme.semantic.warning else AcademyTheme.semantic.success,
-                                    progress = feeClearRatio,
-                                    onClick = onOpenFees
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .zIndex(2f)
+                            .padding(horizontal = 10.dp)
+                            .layout { measurable, constraints ->
+                                val placeable = measurable.measure(constraints)
+                                val overlapPx = 28.dp.roundToPx()
+                                layout(placeable.width, (placeable.height - overlapPx).coerceAtLeast(0)) {
+                                    placeable.placeRelative(0, -overlapPx)
+                                }
+                            }
+                    ) {
+                        DynamicReveal(index = 1) {
+                            DynamicStatStrip(
+                                items = listOf(
+                                    StatMetricItem(
+                                        label = "Attendance",
+                                        value = if ((student?.attendanceTotal ?: 0L) == 0L) "—" else "$attPct%",
+                                        caption = "${student?.attendancePresent ?: 0}/${student?.attendanceTotal ?: 0}",
+                                        accent = AcademyTheme.semantic.accentPrimary,
+                                        progress = if ((student?.attendanceTotal ?: 0L) == 0L) 0.12f else attPct / 100f
+                                    ),
+                                    StatMetricItem(
+                                        label = "Avg Score",
+                                        value = if (results.isEmpty()) "—" else "$avgScore%",
+                                        caption = "${results.size} test${if (results.size == 1) "" else "s"}",
+                                        accent = AcademyTheme.semantic.accentSecondary,
+                                        progress = if (results.isEmpty()) 0.12f else avgScore / 100f
+                                    ),
+                                    StatMetricItem(
+                                        label = "Fee Due",
+                                        value = AcademyFormat.formatInr(pendingFee),
+                                        caption = if (pendingFee <= 0L) "Clear" else "Pending",
+                                        accent = if (pendingFee > 0L) AcademyTheme.semantic.accentTertiary else AcademyTheme.semantic.success,
+                                        progress = feeClearRatio,
+                                        onClick = onOpenFees
+                                    )
                                 )
                             )
-                        )
+                        }
                     }
                 }
             }
-        }
 
-        // Horizontal swipeable Today's Timetable carousel
-        item {
-            DynamicReveal(index = 2) {
-                HubSectionHeader(
-                    title = "Today's Classes (${todaySlot.shortLabel})",
-                    subtitle = if (todayClasses.isEmpty()) "No classes today" else "Swipe for your full schedule"
-                )
+            // Horizontal swipeable Today's Timetable carousel
+            item {
+                DynamicReveal(index = 2) {
+                    HubSectionHeader(
+                        eyebrow = "Schedule",
+                        title = "Today's Classes (${todaySlot.shortLabel})",
+                        subtitle = if (todayClasses.isEmpty()) "No classes today" else "Swipe for your full schedule",
+                        accentColor = AcademyTheme.semantic.accentSecondary
+                    )
+                }
             }
-        }
         item {
             DynamicReveal(index = 3) {
                 if (todayClasses.isEmpty()) {
@@ -259,8 +267,10 @@ fun StudentCleanHomeDashboard(
         item {
             DynamicReveal(index = 4) {
                 HubSectionHeader(
+                    eyebrow = "Action Required",
                     title = "Upcoming Deadlines",
-                    subtitle = "Homework, quizzes, online tests & practice"
+                    subtitle = "Homework, quizzes, online tests & practice",
+                    accentColor = AcademyTheme.semantic.accentTertiary
                 )
             }
         }
@@ -342,7 +352,9 @@ fun StudentCleanHomeDashboard(
         item {
             HubSectionHeader(
                 title = "Latest Announcements",
-                subtitle = "Targeted to your class & stream"
+                subtitle = "Targeted to your class & stream",
+                eyebrow = "Updates",
+                accentColor = AcademyTheme.semantic.accentPrimary
             )
         }
         item {
@@ -369,6 +381,11 @@ fun StudentCleanHomeDashboard(
                 }
             }
         }
+    }
+    ScrollProgressBar(
+        listState = listState,
+        modifier = Modifier.align(Alignment.TopCenter)
+    )
     }
 }
 

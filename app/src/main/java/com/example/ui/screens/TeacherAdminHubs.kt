@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.zIndex
 import androidx.compose.material.icons.Icons
@@ -60,20 +61,24 @@ import com.example.data.DayOfWeekSlot
 import com.example.data.StudentRecord
 import com.example.data.TimetableSlot
 import com.example.data.UserProfile
+import com.example.ui.components.AcademyGrid12
 import com.example.ui.components.AcademyHeroBanner
 import com.example.ui.components.DynamicReveal
 import com.example.ui.components.DynamicStatGrid
 import com.example.ui.components.DynamicStatStrip
 import com.example.ui.components.FeaturedHeroTile
+import com.example.ui.components.Grid12ItemScope
 import com.example.ui.components.HubGroupCard
 import com.example.ui.components.HubQuickAction
 import com.example.ui.components.HubQuickActionRow
 import com.example.ui.components.HubRowDivider
 import com.example.ui.components.HubRowItem
 import com.example.ui.components.HubSectionHeader
+import com.example.ui.components.ScrollProgressBar
 import com.example.ui.components.StatMetricItem
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TimetableCarouselCard
+import com.example.ui.components.scrollLinkedHero
 import com.example.ui.theme.AcademicAmberBright
 import com.example.ui.theme.AcademyTheme
 import com.example.ui.theme.LocalThemeController
@@ -131,9 +136,13 @@ fun AdminHomeDashboard(
         students.sumOf { (it.totalAnnualFee - it.paidFee).coerceAtLeast(0L) }
     }
     val roleEyebrow = if (isPrimaryAdmin) "Owner Admin • Command Center" else "Co-Admin • Command Center"
+    val listState = rememberLazyListState()
+    val semantic = AcademyTheme.semantic
 
+    Box(modifier = modifier) {
     LazyColumn(
-        modifier = modifier,
+        state = listState,
+        modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -149,6 +158,7 @@ fun AdminHomeDashboard(
                     title = "Welcome, ${profile.displayName.substringBefore(" ").ifBlank { "Admin" }}",
                     subtitle = "$activeStudents active students • $batchesCount batches • Grades 6–12",
                     extraBottomPadding = 28.dp,
+                    modifier = Modifier.scrollLinkedHero(listState),
                     trailing = {
                         ThemeModeIconButton(tint = Color.White)
                     }
@@ -173,14 +183,14 @@ fun AdminHomeDashboard(
                                     label = "Students",
                                     value = "$activeStudents",
                                     caption = "$batchesCount active batches",
-                                    accent = AcademyTheme.semantic.info,
+                                    accent = semantic.accentSecondary,
                                     progress = if (activeStudents > 0) 0.85f else 0.12f
                                 ),
                                 StatMetricItem(
                                     label = "Attendance",
                                     value = if (students.isEmpty()) "—" else "$avgAtt%",
                                     caption = "Academy avg",
-                                    accent = AcademyTheme.semantic.success,
+                                    accent = semantic.accentPrimary,
                                     progress = if (students.isEmpty()) 0.12f else avgAtt / 100f,
                                     onClick = onMarkAttendance
                                 ),
@@ -188,7 +198,7 @@ fun AdminHomeDashboard(
                                     label = "Pending Fees",
                                     value = AcademyFormat.formatInr(pendingFees),
                                     caption = if (pendingOnlinePayments > 0) "$pendingOnlinePayments Razorpay pending" else "Across all batches",
-                                    accent = AcademyTheme.semantic.warning,
+                                    accent = semantic.accentTertiary,
                                     progress = feeCollectedRatio,
                                     onClick = onCollectFee
                                 ),
@@ -196,7 +206,7 @@ fun AdminHomeDashboard(
                                     label = "At-Risk",
                                     value = "$atRiskCount",
                                     caption = if (atRiskCount == 0) "All on track" else "Needs follow-up",
-                                    accent = if (atRiskCount > 0) AcademyTheme.semantic.danger else AcademyTheme.semantic.success,
+                                    accent = if (atRiskCount > 0) semantic.danger else semantic.accentPrimary,
                                     progress = if (atRiskCount == 0) 1f else riskRatio,
                                     onClick = onOpenAtRisk
                                 )
@@ -241,7 +251,9 @@ fun AdminHomeDashboard(
             DynamicReveal(index = 3) {
                 HubSectionHeader(
                     title = "Needs Attention",
-                    subtitle = "Prioritized alerts and approvals"
+                    subtitle = "Prioritized alerts and approvals",
+                    eyebrow = "Action Queue",
+                    accentColor = semantic.accentTertiary
                 )
             }
         }
@@ -337,6 +349,11 @@ fun AdminHomeDashboard(
                 }
             }
         }
+    }
+    ScrollProgressBar(
+        listState = listState,
+        modifier = Modifier.align(Alignment.TopCenter)
+    )
     }
 }
 
@@ -762,8 +779,13 @@ fun TeacherHomeDashboard(
             .take(6)
     }
 
+    val listState = rememberLazyListState()
+    val semantic = AcademyTheme.semantic
+
+    Box(modifier = modifier) {
     LazyColumn(
-        modifier = modifier,
+        state = listState,
+        modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
@@ -774,6 +796,7 @@ fun TeacherHomeDashboard(
                     title = "Welcome, ${profile.displayName.substringBefore(" ").ifBlank { "Teacher" }}",
                     subtitle = "${todaySlot.fullLabel} • ${todayClasses.size} class${if (todayClasses.size == 1) "" else "es"} scheduled today",
                     extraBottomPadding = 26.dp,
+                    modifier = Modifier.scrollLinkedHero(listState),
                     trailing = { ThemeModeIconButton(tint = Color.White) }
                 )
                 Box(
@@ -796,14 +819,14 @@ fun TeacherHomeDashboard(
                                     label = "Students",
                                     value = "$studentsCount",
                                     caption = "Roster",
-                                    accent = AcademyTheme.semantic.info,
+                                    accent = semantic.accentSecondary,
                                     progress = if (studentsCount > 0) 0.84f else 0.12f
                                 ),
                                 StatMetricItem(
                                     label = "Doubts",
                                     value = "$pendingDoubtsCount",
                                     caption = "Pending",
-                                    accent = if (pendingDoubtsCount > 0) AcademyTheme.semantic.warning else AcademyTheme.semantic.success,
+                                    accent = if (pendingDoubtsCount > 0) semantic.accentTertiary else semantic.accentPrimary,
                                     progress = if (pendingDoubtsCount == 0) 1f else (1f - (pendingDoubtsCount / 15f)).coerceIn(0.18f, 0.9f),
                                     onClick = onOpenDoubts
                                 ),
@@ -811,7 +834,7 @@ fun TeacherHomeDashboard(
                                     label = "Reviews",
                                     value = "$pendingSubmissionsCount",
                                     caption = "HW PDFs",
-                                    accent = AcademyTheme.semantic.goldAccent,
+                                    accent = semantic.accentPrimary,
                                     progress = if (pendingSubmissionsCount == 0) 1f else (1f - (pendingSubmissionsCount / 20f)).coerceIn(0.18f, 0.9f),
                                     onClick = onOpenSubmissions
                                 )
@@ -851,88 +874,107 @@ fun TeacherHomeDashboard(
             }
         }
 
-        // Horizontal swipeable Today's Timetable
+        // Responsive 12-column grid pairing Today's Classes (7 cols) & Needs Attention (5 cols) on tablets
         item {
-            DynamicReveal(index = 3) {
-                HubSectionHeader(
-                    title = "Today's Classes (${todaySlot.shortLabel})",
-                    subtitle = "Swipe or tap any slot to open schedule"
-                )
-            }
-        }
-        item {
-            DynamicReveal(index = 4) {
-                if (todayClasses.isEmpty()) {
-                    HubGroupCard {
-                        HubRowItem(
-                            icon = Icons.Rounded.Schedule,
-                            title = "No classes scheduled for ${todaySlot.fullLabel}",
-                            subtitle = "Tap to view the full weekly timetable",
-                            grouped = true,
-                            onClick = onOpenTimetable
-                        )
-                    }
-                } else {
-                    val slotAccents = listOf(
-                        AcademicAmberBright,
-                        AcademyTheme.semantic.info,
-                        AcademyTheme.semantic.success,
-                        AcademyTheme.semantic.warning
-                    )
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        itemsIndexed(todayClasses) { idx, slot ->
-                            TimetableCarouselCard(
-                                subject = slot.subject,
-                                timeLabel = "${slot.startTime} – ${slot.endTime}",
-                                meta = "Class ${slot.gradeInt}${if (slot.room.isNotBlank()) " • Room ${slot.room}" else ""}",
-                                accentColor = slotAccents[idx % slotAccents.size],
-                                isNext = idx == 0,
-                                onClick = onOpenTimetable
+            AcademyGrid12(
+                gap = 14.dp,
+                items = listOf(
+                    Grid12ItemScope(span = 7) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            DynamicReveal(index = 3) {
+                                HubSectionHeader(
+                                    title = "Today's Classes (${todaySlot.shortLabel})",
+                                    subtitle = "Swipe or tap any slot to open schedule",
+                                    eyebrow = "Schedule",
+                                    accentColor = semantic.accentSecondary
+                                )
+                            }
+                            DynamicReveal(index = 4) {
+                                if (todayClasses.isEmpty()) {
+                                    HubGroupCard {
+                                        HubRowItem(
+                                            icon = Icons.Rounded.Schedule,
+                                            title = "No classes scheduled for ${todaySlot.fullLabel}",
+                                            subtitle = "Tap to view the full weekly timetable",
+                                            grouped = true,
+                                            onClick = onOpenTimetable
+                                        )
+                                    }
+                                } else {
+                                    val slotAccents = listOf(
+                                        AcademicAmberBright,
+                                        semantic.accentSecondary,
+                                        semantic.accentTertiary,
+                                        semantic.accentPrimary
+                                    )
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        itemsIndexed(todayClasses) { idx, slot ->
+                                            TimetableCarouselCard(
+                                                subject = slot.subject,
+                                                timeLabel = "${slot.startTime} – ${slot.endTime}",
+                                                meta = "Class ${slot.gradeInt}${if (slot.room.isNotBlank()) " • Room ${slot.room}" else ""}",
+                                                accentColor = slotAccents[idx % slotAccents.size],
+                                                isNext = idx == 0,
+                                                onClick = onOpenTimetable
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    Grid12ItemScope(span = 5) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            HubSectionHeader(
+                                title = "Needs Attention",
+                                subtitle = "Doubts, PDFs & requests",
+                                eyebrow = "Action Queue",
+                                accentColor = semantic.accentTertiary
                             )
+                            HubGroupCard {
+                                HubRowItem(
+                                    icon = Icons.Rounded.QuestionAnswer,
+                                    title = "Student Doubts",
+                                    subtitle = if (pendingDoubtsCount > 0) "$pendingDoubtsCount unanswered doubts" else "All doubts resolved",
+                                    badgeCount = pendingDoubtsCount,
+                                    highlightAccent = pendingDoubtsCount > 0,
+                                    grouped = true,
+                                    onClick = onOpenDoubts
+                                )
+                                HubRowDivider()
+                                HubRowItem(
+                                    icon = Icons.Rounded.Assignment,
+                                    title = "Homework PDF Reviews",
+                                    subtitle = if (pendingSubmissionsCount > 0) "$pendingSubmissionsCount submission${if (pendingSubmissionsCount == 1) "" else "s"} to check" else "Up to date",
+                                    badgeCount = pendingSubmissionsCount,
+                                    grouped = true,
+                                    onClick = onOpenSubmissions
+                                )
+                                if (pendingTestRequestsCount > 0) {
+                                    HubRowDivider()
+                                    HubRowItem(
+                                        icon = Icons.Rounded.ScheduleSend,
+                                        title = "Test Requests",
+                                        subtitle = "$pendingTestRequestsCount pending request${if (pendingTestRequestsCount == 1) "" else "s"}",
+                                        badgeCount = pendingTestRequestsCount,
+                                        grouped = true,
+                                        onClick = onOpenTestRequests
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-            }
-        }
-
-        // Needs Attention grouped cleanly
-        item { HubSectionHeader("Needs Attention") }
-        item {
-            HubGroupCard {
-                HubRowItem(
-                    icon = Icons.Rounded.QuestionAnswer,
-                    title = "Student Doubts",
-                    subtitle = if (pendingDoubtsCount > 0) "$pendingDoubtsCount unanswered doubts" else "All doubts resolved",
-                    badgeCount = pendingDoubtsCount,
-                    highlightAccent = pendingDoubtsCount > 0,
-                    grouped = true,
-                    onClick = onOpenDoubts
                 )
-                HubRowDivider()
-                HubRowItem(
-                    icon = Icons.Rounded.Assignment,
-                    title = "Homework PDF Reviews",
-                    subtitle = if (pendingSubmissionsCount > 0) "$pendingSubmissionsCount submission${if (pendingSubmissionsCount == 1) "" else "s"} to check" else "Up to date",
-                    badgeCount = pendingSubmissionsCount,
-                    grouped = true,
-                    onClick = onOpenSubmissions
-                )
-                if (pendingTestRequestsCount > 0) {
-                    HubRowDivider()
-                    HubRowItem(
-                        icon = Icons.Rounded.ScheduleSend,
-                        title = "Test Requests",
-                        subtitle = "$pendingTestRequestsCount pending request${if (pendingTestRequestsCount == 1) "" else "s"}",
-                        badgeCount = pendingTestRequestsCount,
-                        grouped = true,
-                        onClick = onOpenTestRequests
-                    )
-                }
-            }
+            )
         }
+    }
+    ScrollProgressBar(
+        listState = listState,
+        modifier = Modifier.align(Alignment.TopCenter)
+    )
     }
 }
 

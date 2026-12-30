@@ -1,5 +1,8 @@
 package com.example.ui.theme
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -13,9 +16,11 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
@@ -44,7 +49,14 @@ data class SemanticColors(
     val infoContainer: Color,
     val cardBorder: Color,
     val goldAccent: Color,
-    val goldContainer: Color
+    val goldContainer: Color,
+    // Three harmonious brand accents
+    val accentPrimary: Color,
+    val accentPrimaryContainer: Color,
+    val accentSecondary: Color,
+    val accentSecondaryContainer: Color,
+    val accentTertiary: Color,
+    val accentTertiaryContainer: Color
 )
 
 private val LightSemanticColors = SemanticColors(
@@ -58,7 +70,13 @@ private val LightSemanticColors = SemanticColors(
     infoContainer = ScholarIndigoContainer,
     cardBorder = ScholarBorder,
     goldAccent = AcademicAmber,
-    goldContainer = AcademicAmberSoft
+    goldContainer = AcademicAmberSoft,
+    accentPrimary = AcademicAmber,
+    accentPrimaryContainer = AcademicAmberSoft,
+    accentSecondary = AccentCerulean,
+    accentSecondaryContainer = AccentCeruleanContainer,
+    accentTertiary = AccentTerracotta,
+    accentTertiaryContainer = AccentTerracottaContainer
 )
 
 private val DarkSemanticColors = SemanticColors(
@@ -68,11 +86,17 @@ private val DarkSemanticColors = SemanticColors(
     warningContainer = ScholarWarningDarkContainer,
     danger = ScholarCrimsonDark,
     dangerContainer = ScholarCrimsonDarkContainer,
-    info = Color(0xFF6FBBE8),
-    infoContainer = Color(0xFF13344A),
+    info = AccentCeruleanDark,
+    infoContainer = AccentCeruleanDarkContainer,
     cardBorder = MidnightBorder,
     goldAccent = AcademicAmberBright,
-    goldContainer = Color(0xFF1E3A2A)
+    goldContainer = Color(0xFF1E3A2A),
+    accentPrimary = AcademicAmberBright,
+    accentPrimaryContainer = Color(0xFF1E3A2A),
+    accentSecondary = AccentCeruleanDark,
+    accentSecondaryContainer = AccentCeruleanDarkContainer,
+    accentTertiary = AccentTerracottaDark,
+    accentTertiaryContainer = AccentTerracottaDarkContainer
 )
 
 val LocalSemanticColors = staticCompositionLocalOf { LightSemanticColors }
@@ -84,11 +108,11 @@ private val AcademyLightColorScheme = lightColorScheme(
     onPrimaryContainer = AcademyNavy,
     secondary = AcademyNavy,
     onSecondary = Color.White,
-    secondaryContainer = ScholarIndigoContainer,
+    secondaryContainer = AccentCeruleanContainer,
     onSecondaryContainer = AcademyNavy,
-    tertiary = ScholarWarning,
+    tertiary = AccentTerracotta,
     onTertiary = Color.White,
-    tertiaryContainer = ScholarWarningContainer,
+    tertiaryContainer = AccentTerracottaContainer,
     onTertiaryContainer = InkPrimary,
     background = ScholarIvory,
     onBackground = InkPrimary,
@@ -114,14 +138,14 @@ private val AcademyDarkColorScheme = darkColorScheme(
     onPrimary = AcademyNavyDeep,
     primaryContainer = AcademyNavyElevated,
     onPrimaryContainer = MidnightInk,
-    secondary = Color(0xFF6FBBE8),
+    secondary = AccentCeruleanDark,
     onSecondary = AcademyNavyDeep,
-    secondaryContainer = Color(0xFF13344A),
+    secondaryContainer = AccentCeruleanDarkContainer,
     onSecondaryContainer = MidnightInk,
-    tertiary = ScholarWarningDark,
-    onTertiary = Color(0xFF281C06),
-    tertiaryContainer = ScholarWarningDarkContainer,
-    onTertiaryContainer = ScholarWarningDark,
+    tertiary = AccentTerracottaDark,
+    onTertiary = Color(0xFF2E1807),
+    tertiaryContainer = AccentTerracottaDarkContainer,
+    onTertiaryContainer = AccentTerracottaDark,
     background = MidnightCanvas,
     onBackground = MidnightInk,
     surface = MidnightCard,
@@ -181,6 +205,11 @@ fun ThemeModeIconButton(
     tint: Color = MaterialTheme.colorScheme.onSurface
 ) {
     val controller = LocalThemeController.current
+    val rotation by animateFloatAsState(
+        targetValue = if (controller.isDark) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+        label = "theme_toggle_spin"
+    )
     IconButton(
         onClick = controller.onToggle,
         modifier = modifier.testTag("theme_mode_toggle")
@@ -188,7 +217,8 @@ fun ThemeModeIconButton(
         Icon(
             imageVector = if (controller.isDark) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
             contentDescription = if (controller.isDark) "Switch to light mode" else "Switch to dark mode",
-            tint = tint
+            tint = tint,
+            modifier = Modifier.graphicsLayer { rotationZ = rotation }
         )
     }
 }

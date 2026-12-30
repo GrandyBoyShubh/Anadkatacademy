@@ -1102,6 +1102,7 @@ service cloud.firestore {
 
     match /academyConfig/{configId} {
       allow get: if (isTeacher() && configId == 'driveBridge') ||
+        (isSignedIn() && configId == 'aiBridge') ||
         (isSignedIn() && configId == 'razorpayBridge') ||
         (isMainAdmin() && configId == 'razorpayAdmin') ||
         (isSignedIn() && configId == 'practiceRule');
@@ -1118,6 +1119,16 @@ service cloud.firestore {
           incoming().bridgeSecret.size() >= 12 &&
           incoming().bridgeSecret.size() <= 128 &&
           isValidOptionalString(incoming(), 'ownerEmail', 150) &&
+          incoming().updatedByUid == request.auth.uid &&
+          isValidTimestamp(incoming().updatedAt)
+        ) || (
+          configId == 'aiBridge' &&
+          incoming().keys().hasAll(['webAppUrl', 'enabled', 'updatedAt', 'updatedByUid']) &&
+          incoming().keys().hasOnly(['webAppUrl', 'enabled', 'updatedAt', 'updatedByUid']) &&
+          incoming().webAppUrl is string &&
+          incoming().webAppUrl.matches('^https://script\\.google\\.com/macros/s/.*') &&
+          incoming().webAppUrl.size() <= 400 &&
+          incoming().enabled is bool &&
           incoming().updatedByUid == request.auth.uid &&
           isValidTimestamp(incoming().updatedAt)
         ) || (

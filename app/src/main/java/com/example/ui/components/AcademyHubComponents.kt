@@ -14,6 +14,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +56,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -62,6 +66,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.AcademicAmberBright
@@ -69,6 +74,8 @@ import com.example.ui.theme.AcademicAmberDark
 import com.example.ui.theme.AcademicAmberSoft
 import com.example.ui.theme.AcademyNavy
 import com.example.ui.theme.AcademyNavyDeep
+import com.example.ui.theme.AcademyTheme
+import com.example.ui.theme.EyebrowStyle
 import com.example.ui.theme.LocalThemeController
 import com.example.ui.theme.MonoMetricStyle
 
@@ -102,7 +109,137 @@ fun Modifier.bounceClickable(
 }
 
 /**
- * Lightweight staggered spring entrance wrapper so dashboard sections glide in alive.
+ * Scroll-linked parallax & subtle depth fade for dashboard hero banners.
+ * Reads scroll state exclusively inside graphicsLayer (zero recomposition, 0% idle GPU cost).
+ */
+fun Modifier.scrollLinkedHero(
+    listState: LazyListState,
+    parallaxFactor: Float = 0.20f,
+    maxOffsetPx: Float = 420f
+): Modifier = this.graphicsLayer {
+    val rawOffset = if (listState.firstVisibleItemIndex == 0) {
+        listState.firstVisibleItemScrollOffset.toFloat().coerceIn(0f, maxOffsetPx)
+    } else {
+        maxOffsetPx
+    }
+    val progress = (rawOffset / maxOffsetPx).coerceIn(0f, 1f)
+    translationY = rawOffset * parallaxFactor
+    val s = 1f - (progress * 0.035f)
+    scaleX = s
+    scaleY = s
+    alpha = 1f - (progress * 0.22f)
+}
+
+/**
+ * Sleek 3-accent scroll-linked progress hairline pinned at the top of scrollable hubs.
+ * Uses GPU-only scaleX transform so scrolling remains silky on older phones.
+ */
+@Composable
+fun ScrollProgressBar(
+    listState: LazyListState,
+    modifier: Modifier = Modifier
+) {
+    val semantic = AcademyTheme.semantic
+    val progress by remember(listState) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            if (total <= 1) return@derivedStateOf 0f
+            val firstIdx = listState.firstVisibleItemIndex
+            val visibleCount = info.visibleItemsInfo.size.coerceAtLeast(1)
+            val maxIdx = (total - visibleCount).coerceAtLeast(1)
+            val itemH = info.visibleItemsInfo.firstOrNull()?.size?.coerceAtLeast(1) ?: 1
+            val fraction = (firstIdx + (listState.firstVisibleItemScrollOffset.toFloat() / itemH)) / maxIdx
+            fraction.coerceIn(0f, 1f)
+        }
+    }
+    val brush = remember(semantic.accentPrimary, semantic.accentSecondary, semantic.accentTertiary) {
+        Brush.horizontalGradient(
+            colors = listOf(
+                AcademicAmberBright,
+                semantic.accentSecondary,
+                semantic.accentTertiary
+            )
+        )
+    }
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(2.5.dp)
+            .graphicsLayer {
+                scaleX = progress.coerceAtLeast(0.02f)
+                transformOrigin = TransformOrigin(0f, 0.5f)
+                alpha = if (progress > 0.01f) 1f else 0f
+            }
+            .background(brush)
+    )
+}
+
+/**
+ * Lightweight 12-column responsive layout helper:
+ * - On medium/expanded screens (>= 600.dp), arranges items proportionally across 12 columns.
+ * - On compact phones (< 600.dp), uses compactSpan (defaulting to full 12-column stack).
+ */
+class Grid12ItemScope(
+    val span: Int = 12,
+    val compactSpan: Int = 12,
+    val content: @Composable () -> Unit
+)
+
+@Composable
+fun AcademyGrid12(
+    items: List<Grid12ItemScope>,
+    modifier: Modifier = Modifier,
+    gap: Dp = 14.dp,
+    breakpoint: Dp = 600.dp
+) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val isWide = maxWidth >= breakpoint
+        val rows = remember(items, isWide) {
+            val grouped = mutableListOf<List<Pair<Int, Grid12ItemScope>>>()
+            var currentRow = mutableListOf<Pair<Int, Grid12ItemScope>>()
+            var used = 0
+            items.forEach { item ->
+                val s = (if (isWide) item.span else item.compactSpan).coerceIn(1, 12)
+                if (used + s > 12 && currentRow.isNotEmpty()) {
+                    grouped.add(currentRow)
+                    currentRow = mutableListOf()
+                    used = 0
+                }
+                currentRow.add(s to item)
+                used += s
+            }
+            if (currentRow.isNotEmpty()) grouped.add(currentRow)
+            grouped
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(gap)
+        ) {
+            rows.forEach { rowItems ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    var sum = 0
+                    rowItems.forEach { (s, item) ->
+                        sum += s
+                        Box(modifier = Modifier.weight(s.toFloat())) {
+                            item.content()
+                        }
+                    }
+                    if (sum < 12) {
+                        Spacer(modifier = Modifier.weight((12 - sum).toFloat()))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Lightweight staggered one-shot entrance wrapper so dashboard sections glide in smoothly.
  */
 @Composable
 fun DynamicReveal(
@@ -113,20 +250,20 @@ fun DynamicReveal(
     var visible by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     LaunchedEffect(Unit) { visible = true }
-    val delayMs = (index.coerceAtMost(8)) * 48
+    val delayMs = (index.coerceAtMost(8)) * 42
     val alpha by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
         animationSpec = tween(
-            durationMillis = 320,
+            durationMillis = 260,
             delayMillis = delayMs,
             easing = FastOutSlowInEasing
         ),
         label = "reveal_alpha"
     )
     val offsetYPx by animateFloatAsState(
-        targetValue = if (visible) 0f else with(density) { 16.dp.toPx() },
+        targetValue = if (visible) 0f else with(density) { 14.dp.toPx() },
         animationSpec = tween(
-            durationMillis = 380,
+            durationMillis = 320,
             delayMillis = delayMs,
             easing = FastOutSlowInEasing
         ),
@@ -143,25 +280,49 @@ fun DynamicReveal(
 }
 
 /**
- * Clean, airy section header sitting directly on the open canvas.
+ * Clean, airy section header sitting directly on the open canvas with optional eyebrow & accent rule.
  */
 @Composable
 fun HubSectionHeader(
     title: String,
     modifier: Modifier = Modifier,
-    subtitle: String? = null
+    subtitle: String? = null,
+    eyebrow: String? = null,
+    accentColor: Color? = null
 ) {
+    val resolvedAccent = accentColor ?: AcademyTheme.semantic.accentPrimary
     Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = 14.dp, bottom = 6.dp, start = 4.dp, end = 4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
+        if (!eyebrow.isNullOrBlank()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(12.dp)
+                        .height(2.5.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(resolvedAccent)
+                )
+                Text(
+                    text = eyebrow.uppercase(),
+                    style = EyebrowStyle,
+                    color = resolvedAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium.copy(
+            style = MaterialTheme.typography.headlineSmall.copy(
                 fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.25).sp
+                letterSpacing = (-0.3).sp
             ),
             color = MaterialTheme.colorScheme.onSurface
         )
@@ -333,8 +494,103 @@ fun HubRowItem(
         .semantics { contentDescription = "$title. $subtitle" }
 
     if (grouped) {
-        Box(modifier = semanticsMod.bounceClickable(pressedScale = 0.98f, onClick = onClick)) {
-            rowContent()
+        val interactionSource = remember { MutableInteractionSource() }
+        val isPressed by interactionSource.collectIsPressedAsState()
+        val pressScale by animateFloatAsState(
+            targetValue = if (isPressed) 0.982f else 1f,
+            animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+            label = "row_scale"
+        )
+        val chevronShift by animateFloatAsState(
+            targetValue = if (isPressed) 10f else 0f,
+            animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+            label = "row_chevron"
+        )
+        Box(
+            modifier = semanticsMod
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = androidx.compose.material3.ripple(),
+                    onClick = onClick
+                )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 64.dp)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(iconBg),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (badgeCount > 0 || !badgeText.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = AcademicAmberBright
+                    ) {
+                        Text(
+                            text = badgeText ?: if (badgeCount > 99) "99+" else "$badgeCount",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                color = AcademyNavyDeep,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp
+                            ),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+                if (trailing != null) {
+                    trailing()
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .size(20.dp)
+                            .graphicsLayer { translationX = chevronShift }
+                    )
+                }
+            }
         }
     } else {
         AcademyCard(onClick = onClick, modifier = semanticsMod) {

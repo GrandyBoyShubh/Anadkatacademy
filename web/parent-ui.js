@@ -94,8 +94,9 @@ export function renderParentView(state) {
         </button>`).join("")}</div>`
     : "";
 
-  const pHubHeader = (t, s = "") => `
+  const pHubHeader = (t, s = "", eyebrow = "", accentColor = "") => `
     <div class="hub-section-header">
+      ${eyebrow ? `<div class="hub-eyebrow" ${accentColor ? `style="--eyebrow-color:${accentColor}"` : ""}>${esc(eyebrow)}</div>` : ""}
       <div class="hub-section-title">${esc(t)}</div>
       ${s ? `<div class="hub-section-sub">${esc(s)}</div>` : ""}
     </div>`;
@@ -122,65 +123,73 @@ export function renderParentView(state) {
       .sort((a, b) => slotSortMinutes(a) - slotSortMinutes(b))
       .slice(0, 3);
     return `
-      <div class="hero-card">
-        <div class="hero-top-row">
-          <span class="hero-eyebrow"><span class="hero-dot"></span>Parent View (Read-Only) • ${esc(batchDisplayLabel(child.board, child.grade, child.stream, child.branch))}</span>
-          <div class="hero-actions mobile-only" style="display:flex">
-            <button class="icon-btn" data-act="toggle-theme" title="Toggle theme" aria-label="Toggle theme">${svgIcon(state.dark ? "sun" : "moon", 18)}</button>
-            <button class="icon-btn" data-act="sign-out" title="Sign out" aria-label="Sign out">${svgIcon("logout", 18)}</button>
+      <div class="grid-12">
+        <div class="col-12">
+          <div class="hero-card">
+            <div class="hero-top-row">
+              <span class="hero-eyebrow"><span class="hero-dot"></span>Parent View (Read-Only) • ${esc(batchDisplayLabel(child.board, child.grade, child.stream, child.branch))}</span>
+              <div class="hero-actions mobile-only" style="display:flex">
+                <button class="icon-btn" data-act="toggle-theme" title="Toggle theme" aria-label="Toggle theme">${svgIcon(state.dark ? "sun" : "moon", 18)}</button>
+                <button class="icon-btn" data-act="sign-out" title="Sign out" aria-label="Sign out">${svgIcon("logout", 18)}</button>
+              </div>
+            </div>
+            <div class="hero-body">
+              <div class="flex-1">
+                <div class="hero-title">Namaste, ${esc((state.profile.displayName || "Parent").split(" ")[0])}</div>
+                <div class="hero-subtitle">Tracking ${esc(child.fullName)}${child.rollNumber ? ` • Roll #${esc(child.rollNumber)}` : ""}</div>
+              </div>
+              ${renderDonutSvg(attPct, 64)}
+            </div>
+          </div>
+
+          ${switcherHtml}
+
+          <div class="stat-strip stagger-reveal" style="--stagger-i:1">
+            <button type="button" class="stat-cell clickable" data-act="parent-go" data-tab="ACADEMICS" data-sub="ATTENDANCE">
+              <div class="kpi-label"><span class="kpi-dot" style="background:var(--accent-1)"></span>Attendance</div>
+              <div class="kpi-value">${(Number(child.attendanceTotal) || 0) === 0 ? "—" : `${attPct}%`}</div>
+              <div class="subtle">${Number(child.attendancePresent) || 0}/${Number(child.attendanceTotal) || 0}</div>
+            </button>
+            <button type="button" class="stat-cell clickable" data-act="parent-go" data-tab="ACADEMICS" data-sub="RESULTS">
+              <div class="kpi-label"><span class="kpi-dot" style="background:var(--accent-2)"></span>Avg Score</div>
+              <div class="kpi-value">${results.length ? `${avgScore}%` : "—"}</div>
+              <div class="subtle">${results.length} test(s)</div>
+            </button>
+            <button type="button" class="stat-cell clickable" data-nav="FINANCE">
+              <div class="kpi-label"><span class="kpi-dot" style="background:${pendingFee > 0 ? "var(--accent-3)" : "var(--accent-1)"}"></span>Fee Due</div>
+              <div class="kpi-value">${esc(formatInr(pendingFee))}</div>
+              <div class="subtle">${pendingFee > 0 ? "Pending" : "Clear"}</div>
+            </button>
           </div>
         </div>
-        <div class="hero-body">
-          <div class="flex-1">
-            <div class="hero-title">Namaste, ${esc((state.profile.displayName || "Parent").split(" ")[0])}</div>
-            <div class="hero-subtitle">Tracking ${esc(child.fullName)}${child.rollNumber ? ` • Roll #${esc(child.rollNumber)}` : ""}</div>
+
+        <div class="col-7 grid-12-stack stagger-reveal" style="--stagger-i:2">
+          ${pHubHeader("Instant Absent Alerts", "Live notifications when attendance is saved", "Attendance", "var(--accent-3)")}
+          <div class="hub-list">
+            ${absentAlerts.length === 0
+              ? pHubRow({ icon: svgIcon("checkCircle", 18), title: "No recent absent alerts", subText: "Alerts appear here immediately if absent or late.", attrs: `data-act="parent-go" data-tab="ACADEMICS" data-sub="ATTENDANCE"` })
+              : absentAlerts.slice(0, 3).map((a) => pHubRow({ icon: svgIcon("alertTriangle", 18), title: a.title || "Attendance Alert", subText: a.message || "", highlight: true, attrs: `data-act="parent-go" data-tab="MORE" data-sub="ALERTS"` })).join("")}
           </div>
-          ${renderDonutSvg(attPct, 64)}
+
+          ${pHubHeader("Today's Classes", "Swipe or tap for weekly timetable", "Schedule", "var(--accent-2)")}
+          ${todaySlots.length === 0
+            ? `<div class="hub-list">${pHubRow({ icon: svgIcon("calendar", 18), title: "No classes scheduled today", subText: "Tap to view full weekly timetable", attrs: `data-act="parent-go" data-tab="ACADEMICS" data-sub="TIMETABLE"` })}</div>`
+            : `<div class="schedule-strip">${todaySlots.map((s) => `
+                <button type="button" class="schedule-card" data-act="parent-go" data-tab="ACADEMICS" data-sub="TIMETABLE">
+                  <span class="schedule-time">${esc(s.startTime)} – ${esc(s.endTime)}</span>
+                  <span class="schedule-subject">${esc(s.subject)}</span>
+                  <span class="schedule-meta">${esc(s.teacherName || "Scheduled lecture")}</span>
+                </button>`).join("")}</div>`}
         </div>
-      </div>
 
-      ${switcherHtml}
-
-      <div class="stat-strip">
-        <button type="button" class="stat-cell clickable" data-act="parent-go" data-tab="ACADEMICS" data-sub="ATTENDANCE">
-          <div class="kpi-label"><span class="kpi-dot" style="background:var(--success)"></span>Attendance</div>
-          <div class="kpi-value">${(Number(child.attendanceTotal) || 0) === 0 ? "—" : `${attPct}%`}</div>
-          <div class="subtle">${Number(child.attendancePresent) || 0}/${Number(child.attendanceTotal) || 0}</div>
-        </button>
-        <button type="button" class="stat-cell clickable" data-act="parent-go" data-tab="ACADEMICS" data-sub="RESULTS">
-          <div class="kpi-label"><span class="kpi-dot" style="background:var(--info)"></span>Avg Score</div>
-          <div class="kpi-value">${results.length ? `${avgScore}%` : "—"}</div>
-          <div class="subtle">${results.length} test(s)</div>
-        </button>
-        <button type="button" class="stat-cell clickable" data-nav="FINANCE">
-          <div class="kpi-label"><span class="kpi-dot" style="background:${pendingFee > 0 ? "var(--warning)" : "var(--success)"}"></span>Fee Due</div>
-          <div class="kpi-value">${esc(formatInr(pendingFee))}</div>
-          <div class="subtle">${pendingFee > 0 ? "Pending" : "Clear"}</div>
-        </button>
-      </div>
-
-      ${pHubHeader("Instant Absent Alerts", "Live notifications when attendance is saved")}
-      <div class="hub-list">
-        ${absentAlerts.length === 0
-          ? pHubRow({ icon: svgIcon("checkCircle", 18), title: "No recent absent alerts", subText: "Alerts appear here immediately if absent or late.", attrs: `data-act="parent-go" data-tab="ACADEMICS" data-sub="ATTENDANCE"` })
-          : absentAlerts.slice(0, 3).map((a) => pHubRow({ icon: svgIcon("alertTriangle", 18), title: a.title || "Attendance Alert", subText: a.message || "", highlight: true, attrs: `data-act="parent-go" data-tab="MORE" data-sub="ALERTS"` })).join("")}
-      </div>
-
-      ${pHubHeader("Today's Classes", "Swipe or tap for weekly timetable")}
-      ${todaySlots.length === 0
-        ? `<div class="hub-list">${pHubRow({ icon: svgIcon("calendar", 18), title: "No classes scheduled today", subText: "Tap to view full weekly timetable", attrs: `data-act="parent-go" data-tab="ACADEMICS" data-sub="TIMETABLE"` })}</div>`
-        : `<div class="schedule-strip">${todaySlots.map((s) => `
-            <button type="button" class="schedule-card" data-act="parent-go" data-tab="ACADEMICS" data-sub="TIMETABLE">
-              <span class="schedule-time">${esc(s.startTime)} – ${esc(s.endTime)}</span>
-              <span class="schedule-subject">${esc(s.subject)}</span>
-              <span class="schedule-meta">${esc(s.teacherName || "Scheduled lecture")}</span>
-            </button>`).join("")}</div>`}
-
-      ${pHubHeader("Latest Announcements")}
-      <div class="hub-list">
-        ${childUpdates.slice(0, 2).length === 0
-          ? pHubRow({ icon: svgIcon("megaphone", 18), title: "No announcements yet", subText: "Academy circulars appear here.", attrs: `data-act="parent-go" data-tab="MORE" data-sub="ALERTS"` })
-          : childUpdates.slice(0, 2).map((u) => pHubRow({ icon: svgIcon("megaphone", 18), title: u.title, subText: u.message || "", attrs: `data-act="parent-go" data-tab="MORE" data-sub="ALERTS"` })).join("")}
+        <div class="col-5 grid-12-stack stagger-reveal" style="--stagger-i:3">
+          ${pHubHeader("Latest Announcements", "Notices & fee updates", "Notices", "var(--accent-1)")}
+          <div class="hub-list">
+            ${childUpdates.slice(0, 2).length === 0
+              ? pHubRow({ icon: svgIcon("megaphone", 18), title: "No announcements yet", subText: "Academy circulars appear here.", attrs: `data-act="parent-go" data-tab="MORE" data-sub="ALERTS"` })
+              : childUpdates.slice(0, 2).map((u) => pHubRow({ icon: svgIcon("megaphone", 18), title: u.title, subText: u.message || "", attrs: `data-act="parent-go" data-tab="MORE" data-sub="ALERTS"` })).join("")}
+          </div>
+        </div>
       </div>
     `;
   }

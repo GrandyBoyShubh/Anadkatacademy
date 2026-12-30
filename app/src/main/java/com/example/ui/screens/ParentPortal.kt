@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.zIndex
 import androidx.compose.foundation.rememberScrollState
@@ -93,7 +94,6 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -120,6 +120,7 @@ import com.example.data.UserProfile
 import androidx.compose.foundation.lazy.LazyRow
 import com.example.ui.components.AcademyCard
 import com.example.ui.components.AcademyFloatingDock
+import com.example.ui.components.AcademyGrid12
 import com.example.ui.components.AcademyHeroBanner
 import com.example.ui.components.AcademyModernRail
 import com.example.ui.components.AttendanceDonutRing
@@ -127,21 +128,25 @@ import com.example.ui.components.DynamicReveal
 import com.example.ui.components.DynamicStatStrip
 import com.example.ui.components.ErrorNoticeCard
 import com.example.ui.components.FloatingDockItem
+import com.example.ui.components.Grid12ItemScope
 import com.example.ui.components.HubGroupCard
 import com.example.ui.components.HubRowDivider
 import com.example.ui.components.HubRowItem
 import com.example.ui.components.HubSectionHeader
 import com.example.ui.components.HubSubScreenBackBar
 import com.example.ui.components.KpiMetricCard
+import com.example.ui.components.ScrollProgressBar
 import com.example.ui.components.StatMetricItem
 import com.example.ui.components.StatusPill
 import com.example.ui.components.TimetableCarouselCard
+import com.example.ui.components.scrollLinkedHero
 import com.example.ui.components.academyGlassDialogContainerColor
 import com.example.ui.components.academyGlassFilterChipBorder
 import com.example.ui.components.academyGlassFilterChipColors
 import com.example.ui.theme.AcademicAmberBright
 import com.example.ui.theme.AcademyNavyDeep
 import com.example.ui.theme.AcademyTheme
+import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalThemeController
 import com.example.ui.theme.ThemeModeIconButton
 import com.example.viewmodel.ParentViewModel
@@ -618,7 +623,7 @@ private fun CopyableIdentifierRow(label: String, value: String, onCopy: () -> Un
                 Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     value,
-                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -690,8 +695,13 @@ private fun ParentHomeTab(
         append(" • ${selectedChild.branchEnum.shortLabel}")
     }
 
+    val listState = rememberLazyListState()
+    val semantic = AcademyTheme.semantic
+
+    Box(modifier = modifier) {
     LazyColumn(
-        modifier = modifier,
+        state = listState,
+        modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -704,6 +714,7 @@ private fun ParentHomeTab(
                     title = "Namaste, ${profile.displayName.substringBefore(" ").ifBlank { "Parent" }}",
                     subtitle = "Tracking ${selectedChild.fullName}${if (selectedChild.rollNumber.isNotBlank()) " • Roll #${selectedChild.rollNumber}" else ""}",
                     extraBottomPadding = 26.dp,
+                    modifier = Modifier.scrollLinkedHero(listState),
                     trailing = {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             ThemeModeIconButton(tint = Color.White)
@@ -745,7 +756,7 @@ private fun ParentHomeTab(
                                     label = "Attendance",
                                     value = if (selectedChild.attendanceTotal == 0L) "—" else "${selectedChild.attendancePercent}%",
                                     caption = "${selectedChild.attendancePresent}/${selectedChild.attendanceTotal}",
-                                    accent = AcademyTheme.semantic.success,
+                                    accent = semantic.accentPrimary,
                                     progress = if (selectedChild.attendanceTotal == 0L) 0.12f else selectedChild.attendancePercent / 100f,
                                     onClick = onOpenAttendance
                                 ),
@@ -753,14 +764,14 @@ private fun ParentHomeTab(
                                     label = "Avg Score",
                                     value = if (results.isEmpty()) "—" else "$avgScore%",
                                     caption = "${results.size} test${if (results.size == 1) "" else "s"}",
-                                    accent = AcademyTheme.semantic.info,
+                                    accent = semantic.accentSecondary,
                                     progress = if (results.isEmpty()) 0.12f else avgScore / 100f
                                 ),
                                 StatMetricItem(
                                     label = "Fee Due",
                                     value = AcademyFormat.formatInr(pendingFee),
                                     caption = if (pendingFee <= 0L) "Clear" else "Pending",
-                                    accent = if (pendingFee > 0L) AcademyTheme.semantic.warning else AcademyTheme.semantic.success,
+                                    accent = if (pendingFee > 0L) semantic.accentTertiary else semantic.accentPrimary,
                                     progress = paidRatio,
                                     onClick = onOpenFinance
                                 )
@@ -771,120 +782,139 @@ private fun ParentHomeTab(
             }
         }
 
-        // Instant Absent Alerts strip
+        // Responsive 12-column grid pairing Alerts + Schedule (7 cols) and Updates & Fees (5 cols) on wide screens
         item {
-            DynamicReveal(index = 2) {
-                HubSectionHeader("Instant Absent Alerts", subtitle = "Live attendance notifications")
-            }
-        }
-        item {
-            DynamicReveal(index = 3) {
-                HubGroupCard {
-                    if (absentAlerts.isEmpty()) {
-                        HubRowItem(
-                            icon = Icons.Rounded.CheckCircle,
-                            title = "No recent absent alerts",
-                            subtitle = "Attendance alerts will appear here immediately when saved.",
-                            grouped = true,
-                            onClick = onOpenAttendance
-                        )
-                    } else {
-                        absentAlerts.take(3).forEachIndexed { idx, alert ->
-                            HubRowItem(
-                                icon = Icons.Rounded.WarningAmber,
-                                title = alert.title.ifBlank { "Attendance Alert" },
-                                subtitle = alert.message,
-                                highlightAccent = true,
-                                grouped = true,
-                                onClick = onOpenAlerts
+            AcademyGrid12(
+                gap = 14.dp,
+                items = listOf(
+                    Grid12ItemScope(span = 7) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            DynamicReveal(index = 2) {
+                                HubSectionHeader(
+                                    title = "Instant Absent Alerts",
+                                    subtitle = "Live attendance notifications",
+                                    eyebrow = "Attendance",
+                                    accentColor = semantic.accentTertiary
+                                )
+                            }
+                            DynamicReveal(index = 3) {
+                                HubGroupCard {
+                                    if (absentAlerts.isEmpty()) {
+                                        HubRowItem(
+                                            icon = Icons.Rounded.CheckCircle,
+                                            title = "No recent absent alerts",
+                                            subtitle = "Attendance alerts will appear here immediately when saved.",
+                                            grouped = true,
+                                            onClick = onOpenAttendance
+                                        )
+                                    } else {
+                                        absentAlerts.take(3).forEachIndexed { idx, alert ->
+                                            HubRowItem(
+                                                icon = Icons.Rounded.WarningAmber,
+                                                title = alert.title.ifBlank { "Attendance Alert" },
+                                                subtitle = alert.message,
+                                                highlightAccent = true,
+                                                grouped = true,
+                                                onClick = onOpenAlerts
+                                            )
+                                            if (idx < absentAlerts.take(3).lastIndex) HubRowDivider()
+                                        }
+                                    }
+                                }
+                            }
+                            DynamicReveal(index = 4) {
+                                HubSectionHeader(
+                                    title = "Today's Classes (${todaySlot.shortLabel})",
+                                    eyebrow = "Schedule",
+                                    accentColor = semantic.accentSecondary
+                                )
+                            }
+                            DynamicReveal(index = 5) {
+                                if (todayClasses.isEmpty()) {
+                                    HubGroupCard {
+                                        HubRowItem(
+                                            icon = Icons.Rounded.Schedule,
+                                            title = "No classes scheduled today",
+                                            subtitle = "Tap to view full weekly timetable",
+                                            grouped = true,
+                                            onClick = onOpenTimetable
+                                        )
+                                    }
+                                } else {
+                                    val slotAccents = listOf(
+                                        AcademicAmberBright,
+                                        semantic.accentSecondary,
+                                        semantic.accentTertiary,
+                                        semantic.accentPrimary
+                                    )
+                                    LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        itemsIndexed(todayClasses) { idx, slot ->
+                                            TimetableCarouselCard(
+                                                subject = slot.subject,
+                                                timeLabel = "${slot.startTime} – ${slot.endTime}",
+                                                meta = slot.teacherName.ifBlank { "Scheduled lecture" },
+                                                accentColor = slotAccents[idx % slotAccents.size],
+                                                isNext = idx == 0,
+                                                onClick = onOpenTimetable
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    Grid12ItemScope(span = 5) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            HubSectionHeader(
+                                title = "Updates & Fees",
+                                eyebrow = "Notices",
+                                accentColor = semantic.accentPrimary
                             )
-                            if (idx < absentAlerts.take(3).lastIndex) HubRowDivider()
+                            val latest = updates.take(2)
+                            HubGroupCard {
+                                if (latest.isEmpty()) {
+                                    HubRowItem(
+                                        icon = Icons.Rounded.Campaign,
+                                        title = "No announcements right now",
+                                        subtitle = "Exam updates & notices appear here.",
+                                        grouped = true,
+                                        onClick = onOpenAlerts
+                                    )
+                                } else {
+                                    latest.forEach { upd ->
+                                        HubRowItem(
+                                            icon = Icons.Rounded.Campaign,
+                                            title = upd.title,
+                                            subtitle = upd.message,
+                                            grouped = true,
+                                            onClick = onOpenAlerts
+                                        )
+                                        HubRowDivider()
+                                    }
+                                }
+                                if (latest.isEmpty()) HubRowDivider()
+                                HubRowItem(
+                                    icon = Icons.Rounded.ReceiptLong,
+                                    title = "Fee Balance & Receipts",
+                                    subtitle = if (pendingFee <= 0L) "All fees paid" else "Pending balance: ${AcademyFormat.formatInr(pendingFee)}",
+                                    highlightAccent = pendingFee > 0L,
+                                    grouped = true,
+                                    onClick = onOpenFinance
+                                )
+                            }
                         }
                     }
-                }
-            }
-        }
-
-        // Horizontal swipeable Today's Timetable preview
-        item {
-            DynamicReveal(index = 4) {
-                HubSectionHeader("Today's Classes (${todaySlot.shortLabel})")
-            }
-        }
-        item {
-            DynamicReveal(index = 5) {
-                if (todayClasses.isEmpty()) {
-                    HubGroupCard {
-                        HubRowItem(
-                            icon = Icons.Rounded.Schedule,
-                            title = "No classes scheduled today",
-                            subtitle = "Tap to view full weekly timetable",
-                            grouped = true,
-                            onClick = onOpenTimetable
-                        )
-                    }
-                } else {
-                    val slotAccents = listOf(
-                        AcademicAmberBright,
-                        AcademyTheme.semantic.info,
-                        AcademyTheme.semantic.success,
-                        AcademyTheme.semantic.warning
-                    )
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        itemsIndexed(todayClasses) { idx, slot ->
-                            TimetableCarouselCard(
-                                subject = slot.subject,
-                                timeLabel = "${slot.startTime} – ${slot.endTime}",
-                                meta = slot.teacherName.ifBlank { "Scheduled lecture" },
-                                accentColor = slotAccents[idx % slotAccents.size],
-                                isNext = idx == 0,
-                                onClick = onOpenTimetable
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Latest Announcements + Fee balance grouped cleanly
-        item { HubSectionHeader("Updates & Fees") }
-        item {
-            val latest = updates.take(2)
-            HubGroupCard {
-                if (latest.isEmpty()) {
-                    HubRowItem(
-                        icon = Icons.Rounded.Campaign,
-                        title = "No announcements right now",
-                        subtitle = "Exam updates & notices appear here.",
-                        grouped = true,
-                        onClick = onOpenAlerts
-                    )
-                } else {
-                    latest.forEach { upd ->
-                        HubRowItem(
-                            icon = Icons.Rounded.Campaign,
-                            title = upd.title,
-                            subtitle = upd.message,
-                            grouped = true,
-                            onClick = onOpenAlerts
-                        )
-                        HubRowDivider()
-                    }
-                }
-                if (latest.isEmpty()) HubRowDivider()
-                HubRowItem(
-                    icon = Icons.Rounded.ReceiptLong,
-                    title = "Fee Balance & Receipts",
-                    subtitle = if (pendingFee <= 0L) "All fees paid" else "Pending balance: ${AcademyFormat.formatInr(pendingFee)}",
-                    highlightAccent = pendingFee > 0L,
-                    grouped = true,
-                    onClick = onOpenFinance
                 )
-            }
+            )
         }
+    }
+    ScrollProgressBar(
+        listState = listState,
+        modifier = Modifier.align(Alignment.TopCenter)
+    )
     }
 }
 
@@ -1424,7 +1454,7 @@ private fun ParentFinanceTab(
                         }
                         Text(
                             "Receipt: ${pay.receiptNumber} • ${pay.paymentModeEnum.label}",
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (pay.notes.isNotBlank()) {

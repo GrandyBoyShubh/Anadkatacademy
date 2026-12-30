@@ -155,6 +155,29 @@ export function renderDriveBridgeSettingsModal(state) {
   `, true);
 }
 
+export function renderAiBridgeSettingsModal(state) {
+  const br = state.aiBridge || {};
+  return modalShell("Gemini AI Bridge Setup (Free Spark Plan)", `
+    <div class="notice info">
+      Activate <strong>AI Test Paper Checker</strong> &amp; <strong>Ask AI MIT Sir</strong> without Firebase Blaze! Paste <code>google-apps-script/GeminiAiBridge.gs</code> into <a href="https://script.google.com" target="_blank" rel="noopener">script.google.com</a>, add your <code>GEMINI_API_KEY</code> in <strong>Project Settings → Script Properties</strong> (never paste the key here), deploy as Web App (<em>Anyone</em>), and paste the <code>/exec</code> URL below.
+    </div>
+    <form class="col-lg" id="form-ai-config">
+      <div>
+        <label class="field-label">AI Bridge Web App URL</label>
+        <input class="input" name="webAppUrl" id="ai-cfg-url" required placeholder="https://script.google.com/macros/s/.../exec" value="${esc(br.webAppUrl || "")}" />
+      </div>
+      <label class="row" style="gap:8px;cursor:pointer">
+        <input type="checkbox" name="enabled" ${br.enabled !== false ? "checked" : ""} />
+        <span class="subtle">Enable AI Bridge for signed-in teachers &amp; students</span>
+      </label>
+      <div class="row wrap">
+        <button class="btn btn-outline flex-1" type="button" data-act="test-ai-bridge">Test Connection</button>
+        <button class="btn flex-1" type="submit">Save AI Bridge</button>
+      </div>
+    </form>
+  `, true);
+}
+
 export function renderVideoPlayerModal(doubt, mode = "INSTANT") {
   const fileId = extractDriveFileId(doubt.solutionVideoDriveFileId || doubt.solutionVideoUrl);
   const directUrl = driveDirectStreamUrl(fileId);

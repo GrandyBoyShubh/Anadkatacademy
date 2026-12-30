@@ -61,3 +61,18 @@ val ScholarCrimsonDarkContainer = Color(0xFF421E22)
 // Info / Notices / Active Reference
 val ScholarIndigo = Color(0xFF1A6396)
 val ScholarIndigoContainer = Color(0xFFE7F2FA)
+
+// Explicit 3-Accent System (harmonized with Deep Petrol Teal #0C3540)
+//   Accent 1 — Olive Lime        : Primary brand actions, active pills, "Up Next"
+//   Accent 2 — Cerulean Teal     : Academic insights, schedule, analytics, quizzes
+//   Accent 3 — Terracotta Amber  : Deadlines, streaks, fee dues, urgent attention
+val AccentCerulean = Color(0xFF187A96)
+val AccentCeruleanContainer = Color(0xFFE4F4F8)
+val AccentCeruleanDark = Color(0xFF5EC6E0)
+val AccentCeruleanDarkContainer = Color(0xFF103744)
+
+val AccentTerracotta = Color(0xFFC96518)
+val AccentTerracottaContainer = Color(0xFFFFEFE2)
+val AccentTerracottaDark = Color(0xFFF6AE64)
+val AccentTerracottaDarkContainer = Color(0xFF3E2612)
+

@@ -194,9 +194,16 @@ fun AcademyHeroBanner(
                     val rimCenter = Offset(size.width * 0.08f, size.height * 0.95f)
                     val rimRadius = size.width * 0.48f
                     val rimBrush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF28899E).copy(alpha = 0.20f), Color.Transparent),
+                        colors = listOf(Color(0xFF187A96).copy(alpha = 0.28f), Color.Transparent),
                         center = rimCenter,
                         radius = rimRadius
+                    )
+                    val warmCenter = Offset(size.width * 0.52f, size.height * 1.15f)
+                    val warmRadius = size.width * 0.42f
+                    val warmBrush = Brush.radialGradient(
+                        colors = listOf(Color(0xFFC96518).copy(alpha = 0.14f), Color.Transparent),
+                        center = warmCenter,
+                        radius = warmRadius
                     )
                     val arcCenter = Offset(size.width * 0.96f, size.height * 1.12f)
                     val outerStroke = Stroke(width = 2.dp.toPx())
@@ -205,6 +212,7 @@ fun AcademyHeroBanner(
                     onDrawBehind {
                         drawCircle(brush = spotBrush, center = spotCenter, radius = spotRadius)
                         drawCircle(brush = rimBrush, center = rimCenter, radius = rimRadius)
+                        drawCircle(brush = warmBrush, center = warmCenter, radius = warmRadius)
                         drawCircle(
                             color = Color.White.copy(alpha = 0.06f),
                             radius = size.height * 0.98f,

@@ -37,12 +37,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.AcademyFormat
 import com.example.data.AttendanceStatus
 import com.example.ui.theme.AcademicAmberBright
+import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.AcademyNavyDeep
 import com.example.ui.theme.AcademyTheme
 import com.example.viewmodel.AbsentAlertSummaryItem
@@ -324,7 +324,7 @@ fun MessagingGatewaySettingsDialog(
                     ) {
                         Text(
                             text = "WHATSAPP_TOKEN\nWHATSAPP_PHONE_NUMBER_ID\nTWILIO_ACCOUNT_SID\nTWILIO_AUTH_TOKEN",
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFamily),
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.padding(10.dp)
                         )

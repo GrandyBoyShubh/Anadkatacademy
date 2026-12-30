@@ -29,6 +29,25 @@
   --info: #1A6396;
   --info-bg: #E7F2FA;
 
+  /* Three Harmonized Accent Colors (Olive Lime, Cerulean Teal, Terracotta Amber) */
+  --accent-1: #98B22D;
+  --accent-1-ink: #5D7315;
+  --accent-1-bg: #EFF4DC;
+  --accent-2: #187A96;
+  --accent-2-bg: #E2F2F7;
+  --accent-3: #C96518;
+  --accent-3-bg: #FCEFE4;
+
+  /* Modular Type Scale Tokens */
+  --text-xs: 11px;
+  --text-sm: 13px;
+  --text-base: 14.5px;
+  --text-md: 16px;
+  --text-lg: 18px;
+  --text-xl: 21px;
+  --text-2xl: 27px;
+  --text-3xl: 34px;
+
   /* Spacing & Shape Tokens */
   --radius-sm: 12px;
   --radius-md: 16px;
@@ -77,6 +96,15 @@
   --danger-bg: #421E22;
   --info: #6FBBE8;
   --info-bg: #13344A;
+
+  /* Dark Mode Three Accent Colors */
+  --accent-1: #A5C435;
+  --accent-1-ink: #C5E05C;
+  --accent-1-bg: #1E3A2A;
+  --accent-2: #5EC6E0;
+  --accent-2-bg: #103846;
+  --accent-3: #F6AE64;
+  --accent-3-bg: #3D2815;
 
   /* Dark Mode Surface & Floating Chrome Tokens */
   --glass-surface: #0E2D36;
@@ -2598,7 +2626,191 @@ body::after {
   .featured-tile:hover,
   .schedule-card:hover,
   .hub-quick-btn:hover,
-  .dock-btn.active .svg-ico {
+  .dock-btn.active .svg-ico,
+  .hub-row:hover .hub-row-chevron,
+  .stat-cell.clickable:hover {
+    transform: none !important;
+  }
+  .scroll-progress-bar {
+    display: none !important;
+  }
+  .hero-card {
+    translate: none !important;
+    scale: none !important;
+  }
+  .stagger-reveal {
+    animation: none !important;
+    opacity: 1 !important;
     transform: none !important;
   }
 }
+
+/* ============================================================================
+   Editorial Design System: 12-Col Grid, Type Scale, 3-Accent, Scroll Motion
+   ============================================================================ */
+
+/* Scroll-linked 3-accent progress hairline (GPU-only scaleX, 0% idle cost) */
+.scroll-progress-bar {
+  position: sticky;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 2.5px;
+  z-index: 65;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--accent-1), var(--accent-2), var(--accent-3));
+  transform-origin: left center;
+  transform: scaleX(var(--scroll-progress, 0));
+  opacity: clamp(0, calc(var(--scroll-progress, 0) * 14), 1);
+  will-change: transform;
+}
+
+/* Scroll-linked hero parallax using individual CSS props (zero clash with entrance keyframes) */
+.hero-card {
+  translate: 0 calc(var(--scroll-y, 0) * 0.14px);
+  scale: calc(1 - (var(--scroll-ratio, 0) * 0.028));
+  will-change: translate, scale;
+}
+.hero-card::after {
+  content: "";
+  position: absolute;
+  bottom: -48px;
+  left: -34px;
+  width: 190px;
+  height: 190px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(201, 101, 24, 0.20), transparent 70%);
+  pointer-events: none;
+}
+.hero-title {
+  font-size: clamp(var(--text-xl), 3.4vw, var(--text-2xl));
+  letter-spacing: -0.025em;
+  line-height: 1.18;
+}
+
+/* Tabular numerals on metrics for zero layout jitter */
+.kpi-value,
+.stat-cell .kpi-value,
+.mono-metric {
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(19px, 2.2vw, 24px);
+  letter-spacing: -0.02em;
+}
+
+/* Clear 3-accent section eyebrow + visual hierarchy rule */
+.hub-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--eyebrow-color, var(--accent-2));
+  margin-bottom: 3px;
+}
+.hub-eyebrow::before {
+  content: "";
+  width: 16px;
+  height: 2.5px;
+  border-radius: 999px;
+  background: var(--eyebrow-color, var(--accent-2));
+}
+.hub-section-title {
+  font-size: var(--text-lg);
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+.hub-section-sub {
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+/* 12-Column Responsive Grid (mobile-first stack -> 12-col at >= 900px) */
+.grid-12 {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.grid-12 > * {
+  grid-column: span 12;
+  min-width: 0;
+}
+.grid-12-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+@media (min-width: 900px) {
+  .grid-12 { gap: 20px; }
+  .col-12 { grid-column: span 12; }
+  .col-8  { grid-column: span 8; }
+  .col-7  { grid-column: span 7; }
+  .col-6  { grid-column: span 6; }
+  .col-5  { grid-column: span 5; }
+  .col-4  { grid-column: span 4; }
+  .col-3  { grid-column: span 3; }
+}
+
+/* Crisp 3-accent stat bar progression */
+.stat-cell::after {
+  background: linear-gradient(90deg, var(--accent-1), var(--accent-2));
+}
+.stat-cell:nth-child(2)::after {
+  background: linear-gradient(90deg, var(--accent-2), var(--accent-1));
+}
+.stat-cell:nth-child(3)::after {
+  background: linear-gradient(90deg, var(--accent-3), var(--accent-1));
+}
+.stat-cell:nth-child(4)::after {
+  background: linear-gradient(90deg, var(--accent-1), var(--accent-3));
+}
+.stat-cell.clickable {
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 150ms ease;
+}
+.stat-cell.clickable:hover {
+  transform: translateY(-1.5px);
+  background: color-mix(in srgb, var(--surface-muted) 55%, var(--surface));
+}
+.stat-cell.clickable:active {
+  transform: scale(0.975);
+}
+
+/* Staggered one-shot entrance */
+.stagger-reveal {
+  animation: dynamicEnter 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--stagger-i, 0) * 42ms);
+}
+
+/* Tactile micro-interactions on rows, chevrons, and theme toggle */
+.hub-row-chevron {
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), color 150ms ease;
+}
+.hub-row:hover .hub-row-chevron {
+  transform: translateX(4px);
+  color: var(--accent-1-ink);
+}
+.hub-row:active .hub-row-chevron {
+  transform: translateX(6px);
+}
+.icon-btn[data-act="toggle-theme"] .svg-ico {
+  transition: transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.icon-btn[data-act="toggle-theme"]:hover .svg-ico {
+  transform: rotate(22deg) scale(1.08);
+}
+.icon-btn[data-act="toggle-theme"]:active .svg-ico {
+  transform: rotate(160deg) scale(0.92);
+}
+.schedule-card:nth-child(3n)::before { background: var(--accent-3); }
+.schedule-card:nth-child(3n)::after {
+  background: radial-gradient(circle, rgba(201, 101, 24, 0.14), transparent 70%);
+}
+.schedule-card:nth-child(2n)::before { background: var(--accent-2); }
+.schedule-card:nth-child(2n)::after {
+  background: radial-gradient(circle, rgba(24, 122, 150, 0.14), transparent 70%);
+}
+
