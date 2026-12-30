@@ -1617,6 +1617,72 @@ service cloud.firestore {
       );
       allow delete: if isTeacher() && isValidId(code);
     }
+
+    // --- Public Walk-In Reception QR Admission Enquiries ---
+    function isValidAdmissionEnquiry(data) {
+      return data.keys().hasAll([
+          'refCode', 'branch', 'studentName', 'parentName', 'parentPhone',
+          'grade', 'board', 'stream', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'refCode', 'branch', 'studentName', 'studentPhone', 'parentName',
+          'parentPhone', 'grade', 'board', 'stream', 'schoolName',
+          'subjectsInterested', 'preferredTiming', 'referralSource', 'notes',
+          'status', 'adminNote', 'followUpDate', 'calledAt',
+          'handledByUid', 'handledByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.refCode is string && data.refCode.matches('^ENQ-[A-Z0-9]{4,10}$') &&
+        isValidBranch(data.branch) &&
+        data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 100 &&
+        isValidOptionalString(data, 'studentPhone', 20) &&
+        data.parentName is string && data.parentName.size() >= 2 && data.parentName.size() <= 100 &&
+        data.parentPhone is string && data.parentPhone.size() >= 10 && data.parentPhone.size() <= 20 &&
+        data.parentPhone.matches('^[0-9+\\-() ]{10,20}$') &&
+        data.grade is int && data.grade >= 6 && data.grade <= 12 &&
+        isValidBoard(data.board) &&
+        isValidStream(data.stream) &&
+        isValidOptionalString(data, 'schoolName', 150) &&
+        isValidOptionalString(data, 'subjectsInterested', 300) &&
+        isValidOptionalString(data, 'preferredTiming', 40) &&
+        isValidOptionalString(data, 'referralSource', 60) &&
+        isValidOptionalString(data, 'notes', 600) &&
+        data.status in ['NEW', 'CALLED', 'DEMO_BOOKED', 'ENROLLED', 'CLOSED'] &&
+        isValidOptionalString(data, 'adminNote', 600) &&
+        isValidOptionalString(data, 'followUpDate', 20) &&
+        (!( 'calledAt' in data ) || isValidTimestamp(data.calledAt)) &&
+        isValidOptionalString(data, 'handledByUid', 128) &&
+        isValidOptionalString(data, 'handledByName', 100) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    match /admissionEnquiries/{enquiryId} {
+      // Zero PII exposure: only Main Admin / Co-Admin can read or list enquiries
+      allow get, list: if isMainAdmin();
+
+      // Anyone scanning the reception QR can submit a validated NEW enquiry (no login required)
+      allow create: if isValidId(enquiryId) &&
+        isValidAdmissionEnquiry(incoming()) &&
+        incoming().status == 'NEW' &&
+        !('adminNote' in incoming()) &&
+        !('followUpDate' in incoming()) &&
+        !('calledAt' in incoming()) &&
+        !('handledByUid' in incoming()) &&
+        !('handledByName' in incoming());
+
+      // Only Main Admin / Co-Admin can update follow-up status and call notes
+      allow update: if isMainAdmin() &&
+        isValidId(enquiryId) &&
+        isValidAdmissionEnquiry(incoming()) &&
+        incoming().refCode == existing().refCode &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'adminNote', 'followUpDate', 'calledAt',
+          'handledByUid', 'handledByName', 'updatedAt'
+        ]);
+
+      allow delete: if isMainAdmin() && isValidId(enquiryId);
+    }
   }
 }
 

@@ -26,9 +26,9 @@ import {
   generateBridgeSecret, isValidAppsScriptUrl, postToBridge,
   extractDriveFileId, uploadVideoToDriveBridge, loadRazorpayCheckoutScript, tsMillis,
   generateInviteCode6, installmentStatusInfo, buildPdfChunksFromImages
-} from "./data.js";
+} from "./data.js?v=26";
 import { renderStudentView, studentDockItems } from "./student-ui.js?v=24";
-import { renderTeacherView, teacherDockItems } from "./teacher-ui.js?v=25";
+import { renderTeacherView, teacherDockItems } from "./teacher-ui.js?v=27";
 import { renderParentView, parentDockItems } from "./parent-ui.js?v=24";
 import {
   renderActivePopupOverlay, todayDayId, safeParseJsonArray, formatRemainingSeconds
@@ -58,13 +58,17 @@ import {
   readSingleFileForAi,
   generateRedInkAnnotatedSheets,
   printAiCheckedReportHtml
-} from "./ai-module.js?v=16";
+} from "./ai-module.js?v=26";
 import {
   renderCreateOnlineTestModal, renderGradeOnlineTestSubmissionsModal,
   renderPublishCheckedPaperModal, renderPracticeRuleModal,
   renderTimetableSlotModal, renderCreatePopupModal,
   renderInboxNoteModal, renderApplyStaffLeaveModal
 } from "./admin-features.js";
+import {
+  renderReceptionQrModal, buildEnquiryUrl, printReceptionQrStandee
+} from "./enquiry-admin.js?v=27";
+import { generateQrPngDataUrl } from "./qr.js?v=27";
 
 const appEl = document.getElementById("app");
 const modalRoot = document.getElementById("modal-root");
@@ -195,6 +199,11 @@ const state = {
   aiDoubtBusy: false,
   aiDoubtError: "",
   aiDoubtSubject: "",
+  admissionEnquiries: [],
+  enqBranchFilter: "ALL",
+  enqStatusFilter: "ALL",
+  enqSearch: "",
+  qrBranch: "GGC",
   modal: null,
   modalPayload: null
 };
@@ -210,6 +219,8 @@ let autoFlagAttemptedIds = new Set();
 let profileUnsub = null;
 let doubtsSeeded = false;
 let lastDoubtStates = new Map();
+let enquiriesSeeded = false;
+let seenEnquiryIds = new Set();
 let lastRenderedModal = null;
 
 function renderModalIfIdle() {
@@ -717,6 +728,7 @@ function renderModal() {
   else if (m === "CREATE_POPUP") html = renderCreatePopupModal();
   else if (m === "INBOX_NOTE") html = renderInboxNoteModal();
   else if (m === "STAFF_LEAVE") html = renderApplyStaffLeaveModal();
+  else if (m === "RECEPTION_QR") html = renderReceptionQrModal(state);
   modalRoot.innerHTML = html;
 }
 
@@ -967,6 +979,22 @@ function startDataListeners(user) {
       safeSub(collection(db, "usageLogs"), (snap) => {
         state.usageLogs = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
           .sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
+        render();
+      });
+      safeSub(collection(db, "admissionEnquiries"), (snap) => {
+        const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+          .sort((a, b) => tsMillis(b.createdAt) - tsMillis(a.createdAt));
+        if (enquiriesSeeded) {
+          docs.forEach((enq) => {
+            if (!seenEnquiryIds.has(enq.id) && enq.status === "NEW") {
+              toast(`New QR Enquiry: ${enq.studentName} (Class ${enq.grade})`);
+              browserNotify("New Walk-in Enquiry", `${enq.studentName} (${enq.parentPhone}) • ${branchLabel(enq.branch, true)}`);
+            }
+          });
+        }
+        seenEnquiryIds = new Set(docs.map((d) => d.id));
+        enquiriesSeeded = true;
+        state.admissionEnquiries = docs;
         render();
       });
     } else {
@@ -1524,6 +1552,80 @@ document.addEventListener("click", async (e) => {
       toast(res.message || "Connected to 5 TB Google Drive!"); return;
     }
     if (act === "open-ai-setup") { state.modal = "AI_SETUP"; renderModal(); return; }
+    if (act === "open-reception-qr" && state.isMainAdmin) {
+      state.qrBranch = state.enqBranchFilter && state.enqBranchFilter !== "ALL" ? state.enqBranchFilter : (state.profile?.branch || "GGC");
+      state.modal = "RECEPTION_QR"; renderModal(); return;
+    }
+    if (act === "qr-branch" && state.isMainAdmin) {
+      state.qrBranch = val || "GGC"; renderModal(); return;
+    }
+    if (act === "copy-qr-url") {
+      const url = buildEnquiryUrl(state.qrBranch || "GGC");
+      await navigator.clipboard?.writeText(url);
+      toast("Enquiry link copied!"); return;
+    }
+    if (act === "download-qr-png") {
+      const br = state.qrBranch || "GGC";
+      const url = buildEnquiryUrl(br);
+      const dataUrl = generateQrPngDataUrl(url, { sizePx: 1024, fg: "#0C3540", bg: "#FFFFFF", margin: 4 });
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = `Anadkat_Academy_Enquiry_QR_${br}.png`;
+      a.click();
+      toast("QR code PNG downloaded!"); return;
+    }
+    if (act === "print-qr-standee") {
+      const ok = printReceptionQrStandee(state.qrBranch || "GGC");
+      if (!ok) toast("Allow pop-ups to print the QR standee.", true);
+      return;
+    }
+    if (act === "enq-status-filter") { state.enqStatusFilter = val || "ALL"; render(); return; }
+    if (act === "enq-mark-calling" && state.isMainAdmin) {
+      const enq = (state.admissionEnquiries || []).find((x) => x.id === id);
+      if (enq && enq.status === "NEW") {
+        updateDoc(doc(db, "admissionEnquiries", id), {
+          status: "CALLED",
+          calledAt: serverTimestamp(),
+          handledByUid: state.user.uid,
+          handledByName: (state.profile.displayName || "Admin").slice(0, 100),
+          updatedAt: serverTimestamp()
+        }).catch(() => {});
+      }
+      return; // allow tel: link to open dialer
+    }
+    if (act === "save-enq-note" && state.isMainAdmin) {
+      const inp = document.getElementById(`enq-note-${id}`);
+      const note = String(inp?.value || "").trim().slice(0, 600);
+      await updateDoc(doc(db, "admissionEnquiries", id), {
+        adminNote: note,
+        handledByUid: state.user.uid,
+        handledByName: (state.profile.displayName || "Admin").slice(0, 100),
+        updatedAt: serverTimestamp()
+      });
+      toast("Call note saved!"); return;
+    }
+    if (act === "delete-enquiry" && state.isMainAdmin) {
+      if (confirm("Delete this walk-in enquiry permanently?")) {
+        await deleteDoc(doc(db, "admissionEnquiries", id));
+        toast("Enquiry deleted.");
+      }
+      return;
+    }
+    if (act === "export-enquiries-csv" && state.isMainAdmin) {
+      const rows = (state.admissionEnquiries || []).map((e) => [
+        e.refCode || "", e.status || "NEW", e.branch || "", e.studentName || "",
+        e.studentPhone || "", e.parentName || "", e.parentPhone || "",
+        e.grade || "", e.board || "", e.stream || "", e.schoolName || "",
+        e.subjectsInterested || "", e.preferredTiming || "", e.referralSource || "",
+        e.notes || "", e.adminNote || ""
+      ]);
+      downloadCsv(
+        `Anadkat_Enquiries_${todayIso()}.csv`,
+        ["Ref Code", "Status", "Branch", "Student", "Student Phone", "Parent", "Parent Phone", "Class", "Board", "Stream", "School", "Subjects", "Timing", "Source", "Notes", "Call Note"],
+        rows
+      );
+      toast("Enquiries CSV downloaded!"); return;
+    }
     if (act === "test-ai-bridge") {
       const url = document.getElementById("ai-cfg-url")?.value?.trim();
       const res = await postToBridge(url, { action: "ping" });
@@ -3007,7 +3109,7 @@ document.addEventListener("submit", async (e) => {
             action: "aiCheckPaper",
             idToken,
             ...reqPayload
-          });
+          }, { timeoutMs: 110000 });
           report = bridgeRes.report;
         } else {
           const fn = httpsCallable(functions, "aiCheckPaper", { timeout: 120000 });
@@ -3083,7 +3185,7 @@ document.addEventListener("submit", async (e) => {
             action: "aiAskDoubt",
             idToken,
             ...reqPayload
-          });
+          }, { timeoutMs: 50000 });
           reply = bridgeRes.reply || "No response received.";
         } else {
           const fn = httpsCallable(functions, "aiAskDoubt", { timeout: 90000 });
@@ -3708,6 +3810,13 @@ document.addEventListener("input", (e) => {
     if (refocus) { refocus.focus(); try { refocus.setSelectionRange(el.value.length, el.value.length); } catch (_) {} }
     return;
   }
+  if (el.id === "enq-search-input") {
+    state.enqSearch = el.value;
+    render();
+    const refocus = document.getElementById("enq-search-input");
+    if (refocus) { refocus.focus(); try { refocus.setSelectionRange(el.value.length, el.value.length); } catch (_) {} }
+    return;
+  }
   if (el.dataset?.otText && state.activeOnlineTest) {
     state.activeOnlineAnswers[el.dataset.otText] = el.value;
     return;
@@ -3726,6 +3835,23 @@ document.addEventListener("change", (e) => {
   if (el.id === "at-risk-branch-sel") { state.atRiskBranch = el.value; render(); return; }
   if (el.id === "at-risk-perf-sel") { state.atRiskPerfThreshold = Number(el.value) || 60; render(); return; }
   if (el.id === "at-risk-att-sel") { state.atRiskAttThreshold = Number(el.value) || 75; render(); return; }
+  if (el.id === "enq-branch-sel") { state.enqBranchFilter = el.value; render(); return; }
+  if (el.dataset?.enqStatusId && state.isMainAdmin) {
+    const enqId = el.dataset.enqStatusId;
+    const newStatus = el.value;
+    const patch = {
+      status: newStatus,
+      handledByUid: state.user.uid,
+      handledByName: (state.profile.displayName || "Admin").slice(0, 100),
+      updatedAt: serverTimestamp()
+    };
+    const existing = (state.admissionEnquiries || []).find((x) => x.id === enqId);
+    if (newStatus === "CALLED" && !existing?.calledAt) patch.calledAt = serverTimestamp();
+    updateDoc(doc(db, "admissionEnquiries", enqId), patch)
+      .then(() => toast(`Enquiry marked ${newStatus.replace("_", " ").toLowerCase()}.`))
+      .catch((err) => toast(err?.message || "Could not update status.", true));
+    return;
+  }
   if (el.dataset?.qfield === "correct") {
     const qIdx = Number(el.dataset.qidx);
     const q = state.quizDraftQuestions?.[qIdx];

@@ -658,7 +658,7 @@ export function renderAskAiView(state) {
             <strong>Ask your first doubt</strong>
             <span class="subtle">Type a question below or upload a photo/PDF of your notebook or textbook problem.</span>
           </div>` : msgs.map((m) => `
-            <div style="align-self:${m.role === "user" ? "flex-end" : "flex-start"};max-width:88%;padding:10px 14px;border-radius:14px;background:${m.role === "user" ? "var(--accent)" : "var(--surface-soft, rgba(12,53,64,0.06))"};color:${m.role === "user" ? "#0C3540" : "inherit"};font-size:13.5px;white-space:pre-line">
+            <div style="align-self:${m.role === "user" ? "flex-end" : "flex-start"};max-width:88%;padding:10px 14px;border-radius:14px;background:${m.role === "user" ? "var(--primary)" : "var(--surface-muted, rgba(12,53,64,0.06))"};color:${m.role === "user" ? "var(--on-primary)" : "inherit"};font-size:13.5px;white-space:pre-line">
               <div style="font-size:10px;font-weight:700;opacity:0.75;margin-bottom:3px">${m.role === "user" ? "YOU" : "AI MIT SIR"}</div>
               <div>${esc(m.text)}</div>
               ${m.attachmentName ? `<div style="font-size:11px;margin-top:4px;opacity:0.8">Attached: ${esc(m.attachmentName)}</div>` : ""}

@@ -149,14 +149,12 @@ fun OnboardingScreen(
                 title = "Complete Your Profile",
                 subtitle = "Select your portal to unlock role-specific academic tools.",
                 trailing = {
-                    val iconTint = androidx.compose.ui.graphics.Color.White
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        ThemeModeIconButton(tint = iconTint)
+                        ThemeModeIconButton()
                         IconButton(onClick = onSignOut) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.Logout,
-                                contentDescription = "Sign out",
-                                tint = iconTint
+                                contentDescription = "Sign out"
                             )
                         }
                     }

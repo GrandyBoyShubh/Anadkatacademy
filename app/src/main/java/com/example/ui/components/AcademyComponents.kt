@@ -67,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -114,6 +115,7 @@ fun AcademyHeroBanner(
     trailing: @Composable (() -> Unit)? = null
 ) {
     val isDark = LocalThemeController.current.isDark
+    val heroShape = RoundedCornerShape(30.dp)
     val bgBrush = if (isDark) {
         Brush.linearGradient(
             colors = listOf(
@@ -127,19 +129,44 @@ fun AcademyHeroBanner(
     } else {
         Brush.linearGradient(
             colors = listOf(
-                Color(0xFF0C3540),
-                Color(0xFF124957),
-                Color(0xFF092A33)
+                Color(0xFFFFFFFF),
+                Color(0xFFF3F8F9),
+                Color(0xFFE9F2EF)
             ),
             start = Offset(0f, 0f),
             end = Offset(980f, 520f)
         )
     }
-    val eyebrowBg = Color.White.copy(alpha = 0.12f)
-    val eyebrowBorder = AcademicAmberBright.copy(alpha = 0.48f)
-    val eyebrowTextColor = Color(0xFFDFEF96)
-    val titleColor = Color.White
-    val subtitleColor = Color(0xFFD0E1E6)
+    val borderBrush = if (isDark) {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.16f),
+                AcademicAmberBright.copy(alpha = 0.24f),
+                Color.White.copy(alpha = 0.05f)
+            )
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(
+                Color(0xFFD2E2E6),
+                AcademicAmberBright.copy(alpha = 0.42f),
+                Color(0xFFDCE7EA)
+            )
+        )
+    }
+    val eyebrowBg = if (isDark) Color.White.copy(alpha = 0.12f) else AcademicAmberSoft
+    val eyebrowBorder = if (isDark) AcademicAmberBright.copy(alpha = 0.48f) else AcademicAmberBright.copy(alpha = 0.55f)
+    val eyebrowTextColor = if (isDark) Color(0xFFDFEF96) else AcademicAmberDark
+    val titleColor = if (isDark) Color.White else AcademyNavy
+    val subtitleColor = if (isDark) Color(0xFFD0E1E6) else Color(0xFF425C64)
+    val spotAlpha = if (isDark) 0.30f else 0.16f
+    val spotMidAlpha = if (isDark) 0.08f else 0.04f
+    val rimAlpha = if (isDark) 0.28f else 0.11f
+    val warmAlpha = if (isDark) 0.14f else 0.06f
+    val outerArcColor = if (isDark) Color.White.copy(alpha = 0.06f) else AcademyNavy.copy(alpha = 0.06f)
+    val midArcColor = if (isDark) AcademicAmberBright.copy(alpha = 0.18f) else AcademicAmberBright.copy(alpha = 0.28f)
+    val innerArcColor = if (isDark) AcademicAmberBright.copy(alpha = 0.09f) else AcademyNavy.copy(alpha = 0.08f)
+    val shadowTint = if (isDark) Color.Black.copy(alpha = 0.35f) else AcademyNavy.copy(alpha = 0.10f)
 
     var entered by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { entered = true }
@@ -162,18 +189,18 @@ fun AcademyHeroBanner(
                 scaleY = enterScale
                 alpha = enterAlpha
             }
-            .clip(RoundedCornerShape(30.dp))
+            .shadow(
+                elevation = if (isDark) 4.dp else 5.dp,
+                shape = heroShape,
+                ambientColor = shadowTint,
+                spotColor = shadowTint
+            )
+            .clip(heroShape)
             .background(bgBrush)
             .border(
                 width = 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = 0.16f),
-                        AcademicAmberBright.copy(alpha = 0.24f),
-                        Color.White.copy(alpha = 0.05f)
-                    )
-                ),
-                shape = RoundedCornerShape(30.dp)
+                brush = borderBrush,
+                shape = heroShape
             )
     ) {
         Spacer(
@@ -184,8 +211,8 @@ fun AcademyHeroBanner(
                     val spotRadius = size.width * 0.56f
                     val spotBrush = Brush.radialGradient(
                         colors = listOf(
-                            AcademicAmberBright.copy(alpha = 0.30f),
-                            AcademicAmberBright.copy(alpha = 0.08f),
+                            AcademicAmberBright.copy(alpha = spotAlpha),
+                            AcademicAmberBright.copy(alpha = spotMidAlpha),
                             Color.Transparent
                         ),
                         center = spotCenter,
@@ -194,14 +221,14 @@ fun AcademyHeroBanner(
                     val rimCenter = Offset(size.width * 0.08f, size.height * 0.95f)
                     val rimRadius = size.width * 0.48f
                     val rimBrush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF187A96).copy(alpha = 0.28f), Color.Transparent),
+                        colors = listOf(Color(0xFF187A96).copy(alpha = rimAlpha), Color.Transparent),
                         center = rimCenter,
                         radius = rimRadius
                     )
                     val warmCenter = Offset(size.width * 0.52f, size.height * 1.15f)
                     val warmRadius = size.width * 0.42f
                     val warmBrush = Brush.radialGradient(
-                        colors = listOf(Color(0xFFC96518).copy(alpha = 0.14f), Color.Transparent),
+                        colors = listOf(Color(0xFFC96518).copy(alpha = warmAlpha), Color.Transparent),
                         center = warmCenter,
                         radius = warmRadius
                     )
@@ -214,19 +241,19 @@ fun AcademyHeroBanner(
                         drawCircle(brush = rimBrush, center = rimCenter, radius = rimRadius)
                         drawCircle(brush = warmBrush, center = warmCenter, radius = warmRadius)
                         drawCircle(
-                            color = Color.White.copy(alpha = 0.06f),
+                            color = outerArcColor,
                             radius = size.height * 0.98f,
                             center = arcCenter,
                             style = outerStroke
                         )
                         drawCircle(
-                            color = AcademicAmberBright.copy(alpha = 0.18f),
+                            color = midArcColor,
                             radius = size.height * 0.67f,
                             center = arcCenter,
                             style = midStroke
                         )
                         drawCircle(
-                            color = AcademicAmberBright.copy(alpha = 0.09f),
+                            color = innerArcColor,
                             radius = size.height * 0.43f,
                             center = arcCenter,
                             style = innerStroke
@@ -294,7 +321,7 @@ fun AcademyHeroBanner(
                 }
                 if (trailing != null) {
                     Spacer(Modifier.width(8.dp))
-                    CompositionLocalProvider(LocalContentColor provides Color.White) {
+                    CompositionLocalProvider(LocalContentColor provides titleColor) {
                         trailing()
                     }
                 }

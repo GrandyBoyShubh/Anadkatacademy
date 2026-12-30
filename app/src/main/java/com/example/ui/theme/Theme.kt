@@ -10,6 +10,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -202,7 +203,7 @@ fun AnadkatAcademyTheme(
 @Composable
 fun ThemeModeIconButton(
     modifier: Modifier = Modifier,
-    tint: Color = MaterialTheme.colorScheme.onSurface
+    tint: Color = LocalContentColor.current
 ) {
     val controller = LocalThemeController.current
     val rotation by animateFloatAsState(

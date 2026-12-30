@@ -305,17 +305,31 @@ export function isValidAppsScriptUrl(url) {
 }
 
 // Sends JSON as text/plain to prevent CORS preflight failures on Google Apps Script Web Apps.
-export async function postToBridge(url, payload) {
+export async function postToBridge(url, payload, options = {}) {
   const cleanUrl = String(url || "").trim();
   if (!isValidAppsScriptUrl(cleanUrl)) {
     throw new Error("Enter a valid Google Apps Script Web App URL (https://script.google.com/macros/s/.../exec).");
   }
-  const res = await fetch(cleanUrl, {
-    method: "POST",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify(payload),
-    redirect: "follow"
-  });
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 90000;
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  let res;
+  try {
+    res = await fetch(cleanUrl, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(payload),
+      redirect: "follow",
+      signal: controller ? controller.signal : undefined
+    });
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw new Error(`Request timed out after ${Math.round(timeoutMs / 1000)}s. Update GeminiAiBridge.gs and redeploy a New version (or try fewer pages).`);
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   const text = await res.text();
   let json;
   try {

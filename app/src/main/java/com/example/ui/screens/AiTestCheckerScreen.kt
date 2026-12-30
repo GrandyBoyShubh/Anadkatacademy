@@ -292,8 +292,7 @@ fun AiTestCheckerScreen(
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "Back",
-                                    tint = Color.White
+                                    contentDescription = "Back"
                                 )
                             }
                         }

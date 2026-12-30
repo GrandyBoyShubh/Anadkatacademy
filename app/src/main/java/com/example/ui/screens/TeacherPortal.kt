@@ -2091,23 +2091,22 @@ private fun TeacherAnalyticsTab(
                 title = "Welcome, ${profile.displayName.substringBefore(" ").ifBlank { "Faculty" }}",
                 subtitle = "${batches.size} batches • ${students.size} students across Grades 6–12",
                 trailing = {
-                    val heroIconTint = Color.White
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = onOpenNotifications,
                             modifier = Modifier.testTag("teacher_notifications_button")
                         ) {
-                            Icon(Icons.Rounded.NotificationsActive, "Push notification settings", tint = heroIconTint)
+                            Icon(Icons.Rounded.NotificationsActive, "Push notification settings")
                         }
                         IconButton(
                             onClick = onOpenAbout,
                             modifier = Modifier.testTag("teacher_about_button")
                         ) {
-                            Icon(Icons.Rounded.Info, "About Anadkat Academy", tint = heroIconTint)
+                            Icon(Icons.Rounded.Info, "About Anadkat Academy")
                         }
-                        ThemeModeIconButton(tint = heroIconTint)
+                        ThemeModeIconButton()
                         IconButton(onClick = onSignOut) {
-                            Icon(Icons.AutoMirrored.Rounded.Logout, "Sign out", tint = heroIconTint)
+                            Icon(Icons.AutoMirrored.Rounded.Logout, "Sign out")
                         }
                     }
                 }

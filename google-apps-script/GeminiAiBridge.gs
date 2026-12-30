@@ -8,7 +8,7 @@
  *      - GEMINI_API_KEY       : (your key from https://aistudio.google.com/apikey)
  *      - FIREBASE_WEB_API_KEY : (optional but recommended — paste the apiKey from web/firebase-config.js
  *                                so ONLY signed-in Anadkat Academy users can call this bridge)
- *      - GEMINI_MODEL         : (optional — defaults to "gemini-2.5-flash")
+ *      - GEMINI_MODEL         : (optional — defaults to "gemini-4-hydrogen")
  * 4. Click Deploy -> New deployment -> Select type: Web app
  *      - Execute as: Me
  *      - Who has access: Anyone
@@ -208,53 +208,78 @@ function callGeminiWithFallback(opts) {
     );
   }
   const customModel = getProp("GEMINI_MODEL");
-  const models = customModel
-    ? [customModel, "gemini-2.5-flash", "gemini-2.0-flash"]
-    : ["gemini-2.5-flash", "gemini-2.0-flash"];
+  const modelSpecs = [];
+  if (customModel) {
+    modelSpecs.push({ modelName: customModel, thinkingLevel: opts.thinkingLevel || "LOW" });
+  }
+  modelSpecs.push(
+    { modelName: "gemini-4-hydrogen", thinkingLevel: "LOW" },
+    { modelName: "gemini-3.5-flash-lite", thinkingLevel: "MINIMAL" },
+    { modelName: "gemini-3.8-flash", thinkingLevel: opts.thinkingLevel || "LOW" }
+  );
 
   const seen = {};
-  const uniqueModels = [];
-  for (let i = 0; i < models.length; i++) {
-    const m = String(models[i] || "").trim();
+  const uniqueSpecs = [];
+  for (let i = 0; i < modelSpecs.length; i++) {
+    const m = String(modelSpecs[i].modelName || "").trim();
     if (m && !seen[m]) {
       seen[m] = true;
-      uniqueModels.push(m);
+      uniqueSpecs.push({ modelName: m, thinkingLevel: modelSpecs[i].thinkingLevel });
     }
   }
 
-  let lastErr = "Gemini request failed.";
-  for (let i = 0; i < uniqueModels.length; i++) {
-    const modelName = uniqueModels[i];
+  const errors = [];
+  for (let i = 0; i < uniqueSpecs.length; i++) {
+    const spec = uniqueSpecs[i];
+    const modelName = spec.modelName;
+    const thinkingLevel = spec.thinkingLevel;
     const endpoint =
       "https://generativelanguage.googleapis.com/v1beta/models/" +
       encodeURIComponent(modelName) +
       ":generateContent?key=" +
       encodeURIComponent(apiKey);
 
-    const generationConfig = {
-      maxOutputTokens: opts.maxOutputTokens || 4096,
+    const buildPayload = function (includeThinking) {
+      const generationConfig = {
+        maxOutputTokens: opts.maxOutputTokens || 4096,
+      };
+      if (includeThinking && thinkingLevel) {
+        generationConfig.thinkingConfig = { thinkingLevel: thinkingLevel };
+      }
+      if (opts.responseSchema) {
+        generationConfig.responseMimeType = "application/json";
+        generationConfig.responseSchema = opts.responseSchema;
+      }
+      const p = {
+        contents: opts.contents,
+        generationConfig: generationConfig,
+      };
+      if (opts.systemInstruction) {
+        p.systemInstruction = { parts: [{ text: opts.systemInstruction }] };
+      }
+      return p;
     };
-    if (opts.responseSchema) {
-      generationConfig.responseMimeType = "application/json";
-      generationConfig.responseSchema = opts.responseSchema;
+
+    const runAttempt = function (includeThinking) {
+      return UrlFetchApp.fetch(endpoint, {
+        method: "post",
+        contentType: "application/json",
+        payload: JSON.stringify(buildPayload(includeThinking)),
+        muteHttpExceptions: true,
+      });
+    };
+
+    let res = runAttempt(Boolean(thinkingLevel));
+    let code = res.getResponseCode();
+    let raw = res.getContentText() || "";
+
+    // If a model doesn't support thinkingConfig, retry cleanly without it.
+    if (code === 400 && thinkingLevel && raw.toLowerCase().indexOf("thinking") >= 0) {
+      res = runAttempt(false);
+      code = res.getResponseCode();
+      raw = res.getContentText() || "";
     }
 
-    const payload = {
-      contents: opts.contents,
-      generationConfig: generationConfig,
-    };
-    if (opts.systemInstruction) {
-      payload.systemInstruction = { parts: [{ text: opts.systemInstruction }] };
-    }
-
-    const res = UrlFetchApp.fetch(endpoint, {
-      method: "post",
-      contentType: "application/json",
-      payload: JSON.stringify(payload),
-      muteHttpExceptions: true,
-    });
-    const code = res.getResponseCode();
-    const raw = res.getContentText() || "";
     if (code >= 200 && code < 300) {
       const json = JSON.parse(raw);
       const parts =
@@ -275,16 +300,21 @@ function callGeminiWithFallback(opts) {
         .join("")
         .trim();
       if (text) return text;
-      lastErr = "Gemini " + modelName + " returned empty output.";
+      const reason =
+        json && json.candidates && json.candidates[0] && json.candidates[0].finishReason
+          ? json.candidates[0].finishReason
+          : "EMPTY";
+      errors.push(modelName + ": empty output (" + reason + ")");
       continue;
     }
-    lastErr = "Gemini " + modelName + " HTTP " + code + ": " + raw.slice(0, 260);
+    const errMsg = modelName + " HTTP " + code + ": " + raw.slice(0, 220);
+    errors.push(errMsg);
     // Stop immediately on invalid API key / auth failure.
     if (code === 401 || code === 403) {
-      throw new Error(lastErr);
+      throw new Error("Gemini " + errMsg);
     }
   }
-  throw new Error(lastErr);
+  throw new Error("Gemini failed — " + errors.join(" | "));
 }
 
 function normalizeReport(parsed, fallbackBoard, expectedMaxMarks) {
@@ -474,6 +504,7 @@ function handleCheckPaper(body) {
     systemInstruction: AI_PAPER_CHECK_SYSTEM_INSTRUCTION,
     responseSchema: AI_PAPER_CHECK_RESPONSE_SCHEMA,
     maxOutputTokens: 8192,
+    thinkingLevel: "LOW",
   });
 
   let parsed;
@@ -539,6 +570,7 @@ function handleAskDoubt(body) {
     contents: contents,
     systemInstruction: systemInstruction,
     maxOutputTokens: 2048,
+    thinkingLevel: "MINIMAL",
   });
 
   return jsonOut({ ok: true, reply: reply });
@@ -581,4 +613,16 @@ function doPost(e) {
   } catch (err) {
     return jsonOut({ ok: false, error: String((err && err.message) || err || "Bridge error.") });
   }
+}
+
+function doGet() {
+  const hasKey = Boolean(getProp("GEMINI_API_KEY"));
+  const model = getProp("GEMINI_MODEL") || "gemini-4-hydrogen";
+  return jsonOut({
+    ok: hasKey,
+    service: "Anadkat Academy Gemini AI Bridge",
+    hasGeminiKey: hasKey,
+    defaultModel: model,
+    authCheckEnabled: Boolean(getProp("FIREBASE_WEB_API_KEY")),
+  });
 }

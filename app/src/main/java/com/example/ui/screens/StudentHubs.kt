@@ -154,12 +154,10 @@ fun StudentCleanHomeDashboard(
                         modifier = Modifier.scrollLinkedHero(listState),
                         trailing = {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                ThemeModeIconButton(tint = Color.White)
+                                ThemeModeIconButton()
                                 AttendanceDonutRing(
                                     percentage = attPct,
-                                    size = 54.dp,
-                                    trackColor = Color.White.copy(alpha = 0.22f),
-                                    textColor = Color.White
+                                    size = 54.dp
                                 )
                             }
                         }

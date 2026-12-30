@@ -82,14 +82,12 @@ fun PendingApprovalScreen(
                     "Your account is protected until the Main Admin approves access."
                 },
                 trailing = {
-                    val iconTint = Color.White
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        ThemeModeIconButton(tint = iconTint)
+                        ThemeModeIconButton()
                         IconButton(onClick = onSignOut) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.Logout,
-                                contentDescription = "Sign out",
-                                tint = iconTint
+                                contentDescription = "Sign out"
                             )
                         }
                     }

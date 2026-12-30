@@ -616,34 +616,61 @@ fun FeaturedHeroTile(
 ) {
     val isDark = LocalThemeController.current.isDark
     val shape = RoundedCornerShape(26.dp)
-    val shadowTint = if (isDark) Color.Black.copy(alpha = 0.45f) else AcademyNavy.copy(alpha = 0.24f)
+    val shadowTint = if (isDark) Color.Black.copy(alpha = 0.45f) else AcademyNavy.copy(alpha = 0.10f)
+    val bgBrush = if (isDark) {
+        Brush.linearGradient(
+            colors = listOf(Color(0xFF0C3540), Color(0xFF135060), Color(0xFF092831)),
+            start = Offset(0f, 0f),
+            end = Offset(860f, 360f)
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(Color(0xFFFFFFFF), Color(0xFFF2F8F6), Color(0xFFEAF3F5)),
+            start = Offset(0f, 0f),
+            end = Offset(860f, 360f)
+        )
+    }
+    val borderBrush = if (isDark) {
+        Brush.linearGradient(
+            colors = listOf(
+                AcademicAmberBright.copy(alpha = 0.45f),
+                Color.White.copy(alpha = 0.14f),
+                AcademicAmberBright.copy(alpha = 0.18f)
+            )
+        )
+    } else {
+        Brush.linearGradient(
+            colors = listOf(
+                AcademicAmberBright.copy(alpha = 0.55f),
+                Color(0xFFD2E2E6),
+                Color(0xFF187A96).copy(alpha = 0.28f)
+            )
+        )
+    }
+    val glowAlpha = if (isDark) 0.30f else 0.18f
+    val sheenAlpha = if (isDark) 0.08f else 0.45f
+    val ringColor = if (isDark) AcademicAmberBright.copy(alpha = 0.16f) else AcademicAmberBright.copy(alpha = 0.26f)
+    val eyebrowColor = if (isDark) Color(0xFFDFEF96) else AcademicAmberDark
+    val badgeBg = if (isDark) Color.White.copy(alpha = 0.16f) else AcademyNavy.copy(alpha = 0.08f)
+    val badgeInk = if (isDark) Color.White else AcademyNavy
+    val titleInk = if (isDark) Color.White else AcademyNavy
+    val subtitleInk = if (isDark) Color(0xFFCDE0E5) else Color(0xFF425C64)
+    val chevronInk = if (isDark) Color.White.copy(alpha = 0.80f) else AcademyNavy.copy(alpha = 0.70f)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .shadow(
-                elevation = if (isDark) 8.dp else 7.dp,
+                elevation = if (isDark) 8.dp else 4.dp,
                 shape = shape,
                 ambientColor = shadowTint,
                 spotColor = shadowTint
             )
             .clip(shape)
-            .background(
-                Brush.linearGradient(
-                    colors = listOf(Color(0xFF0C3540), Color(0xFF135060), Color(0xFF092831)),
-                    start = Offset(0f, 0f),
-                    end = Offset(860f, 360f)
-                )
-            )
+            .background(bgBrush)
             .border(
                 width = 1.dp,
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        AcademicAmberBright.copy(alpha = 0.45f),
-                        Color.White.copy(alpha = 0.14f),
-                        AcademicAmberBright.copy(alpha = 0.18f)
-                    )
-                ),
+                brush = borderBrush,
                 shape = shape
             )
             .bounceClickable(pressedScale = 0.97f, onClick = onClick)
@@ -657,7 +684,7 @@ fun FeaturedHeroTile(
                     val glowCenter = Offset(size.width * 0.88f, size.height * 0.18f)
                     val glowRadius = size.width * 0.50f
                     val glowBrush = Brush.radialGradient(
-                        colors = listOf(AcademicAmberBright.copy(alpha = 0.30f), Color.Transparent),
+                        colors = listOf(AcademicAmberBright.copy(alpha = glowAlpha), Color.Transparent),
                         center = glowCenter,
                         radius = glowRadius
                     )
@@ -665,7 +692,7 @@ fun FeaturedHeroTile(
                     val sheenBrush = Brush.linearGradient(
                         colors = listOf(
                             Color.Transparent,
-                            Color.White.copy(alpha = 0.08f),
+                            Color.White.copy(alpha = sheenAlpha),
                             Color.Transparent
                         ),
                         start = Offset(size.width * 0.25f, 0f),
@@ -677,7 +704,7 @@ fun FeaturedHeroTile(
                         drawCircle(brush = glowBrush, center = glowCenter, radius = glowRadius)
                         drawRect(brush = sheenBrush)
                         drawCircle(
-                            color = AcademicAmberBright.copy(alpha = 0.16f),
+                            color = ringColor,
                             radius = size.height * 0.88f,
                             center = ringCenter,
                             style = ringStroke
@@ -701,7 +728,7 @@ fun FeaturedHeroTile(
                     modifier = Modifier
                         .size(56.dp)
                         .clip(CircleShape)
-                        .background(AcademicAmberBright.copy(alpha = 0.22f))
+                        .background(AcademicAmberBright.copy(alpha = if (isDark) 0.22f else 0.24f))
                 )
                 Box(
                     modifier = Modifier
@@ -729,7 +756,7 @@ fun FeaturedHeroTile(
                     Text(
                         text = eyebrow,
                         style = MaterialTheme.typography.labelSmall.copy(
-                            color = Color(0xFFDFEF96),
+                            color = eyebrowColor,
                             fontWeight = FontWeight.Bold,
                             fontSize = 11.sp
                         ),
@@ -738,12 +765,12 @@ fun FeaturedHeroTile(
                     if (!badgeText.isNullOrBlank()) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = Color.White.copy(alpha = 0.16f)
+                            color = badgeBg
                         ) {
                             Text(
                                 text = badgeText,
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    color = Color.White,
+                                    color = badgeInk,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 10.5.sp
                                 ),
@@ -755,7 +782,7 @@ fun FeaturedHeroTile(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        color = Color.White,
+                        color = titleInk,
                         fontWeight = FontWeight.Bold,
                         fontSize = 17.sp
                     ),
@@ -765,7 +792,7 @@ fun FeaturedHeroTile(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall.copy(
-                        color = Color(0xFFCDE0E5),
+                        color = subtitleInk,
                         fontSize = 13.sp
                     ),
                     maxLines = 2,
@@ -775,7 +802,7 @@ fun FeaturedHeroTile(
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
-                tint = Color.White.copy(alpha = 0.80f),
+                tint = chevronInk,
                 modifier = Modifier.size(22.dp)
             )
         }

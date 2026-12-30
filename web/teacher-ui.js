@@ -20,6 +20,7 @@ import {
   renderUsageMonitoringScreen
 } from "./admin-features.js";
 import { renderAiCheckerView } from "./ai-module.js?v=16";
+import { renderAdminEnquiriesScreen } from "./enquiry-admin.js?v=27";
 
 export function renderTeacherView(state) {
   const {
@@ -53,6 +54,7 @@ export function renderTeacherView(state) {
   const pendingPracticeCount = (state.checkedPapers || []).filter((p) => ["PENDING", "NEEDS_RETRY", "OVERDUE"].includes(p.practiceStatus)).length;
   const pendingLeaveCount = (state.leaveRequests || []).filter((r) => r.status === "PENDING").length;
   const activePopupCount = (state.academyPopups || []).filter((p) => p.active).length;
+  const newEnquiryCount = (state.admissionEnquiries || []).filter((e) => e.status === "NEW").length;
 
   const pendingTeachers = teacherRequests.filter((t) => t.uid !== profile.uid && t.roleStatus === "PENDING");
   const pendingTestReqs = testRequests.filter((t) => t.status === "PENDING");
@@ -155,6 +157,7 @@ export function renderTeacherView(state) {
             ${hubHeader("Needs Attention", "Prioritized alerts and approvals", "Action Queue", "var(--accent-3)")}
             <div class="hub-list">
               ${hubRow({ icon: svgIcon("inbox", 18), title: "Admin Inbox", sub: `${openInboxCount} open alert(s) • ${pendingTeachers.length} teacher • ${pendingOnlinePayments.length} payment(s)`, badge: openInboxCount + pendingTeachers.length + pendingOnlinePayments.length, highlight: (openInboxCount + pendingTeachers.length + pendingOnlinePayments.length) > 0, attrs: `data-nav="INBOX"` })}
+              ${newEnquiryCount > 0 ? hubRow({ icon: svgIcon("qrCode", 18), title: "Walk-in Enquiries (QR)", sub: `${newEnquiryCount} new enquiry(ies) waiting for call`, badge: newEnquiryCount, highlight: true, attrs: `data-nav="ENQUIRIES"` }) : ""}
               ${atRiskCount > 0 ? hubRow({ icon: svgIcon("alertTriangle", 18), title: "At-Risk Students", sub: `${atRiskCount} flagged for attendance, score or fees`, badge: atRiskCount, highlight: true, attrs: `data-act="open-at-risk"` }) : ""}
               ${pendingLeaveCount > 0 ? hubRow({ icon: svgIcon("calendarX", 18), title: "Pending Leave Requests", sub: `${pendingLeaveCount} request(s) awaiting review`, badge: pendingLeaveCount, highlight: true, attrs: `data-nav="LEAVE"` }) : ""}
               ${pendingDoubts > 0 ? hubRow({ icon: svgIcon("message", 18), title: "Student Doubts", sub: `${pendingDoubts} doubt(s) awaiting reply`, badge: pendingDoubts, attrs: `data-nav="DOUBTS"` }) : ""}
@@ -301,6 +304,9 @@ export function renderTeacherView(state) {
   if (tab === "USAGE" && isMainAdmin) {
     return renderUsageMonitoringScreen(state);
   }
+  if (tab === "ENQUIRIES" && isMainAdmin) {
+    return renderAdminEnquiriesScreen(state);
+  }
 
   if (tab === "MORE") {
     return `
@@ -312,6 +318,7 @@ export function renderTeacherView(state) {
       ${isMainAdmin ? `
         ${hubHeader("People & Operations", "Staff access, leave, popups & monitoring")}
         <div class="hub-list">
+          ${hubRow({ icon: svgIcon("qrCode", 18), title: "Walk-in Enquiries & QR", sub: newEnquiryCount > 0 ? `${newEnquiryCount} new callback(s) pending • Reception QR` : `${(state.admissionEnquiries || []).length} total enquiries • Print Reception QR`, badge: newEnquiryCount, highlight: newEnquiryCount > 0, attrs: `data-nav="ENQUIRIES"` })}
           ${hubRow({ icon: svgIcon("alertTriangle", 18), title: "At-Risk Monitor", sub: atRiskCount > 0 ? `${atRiskCount} student(s) flagged` : "All on track", badge: atRiskCount, highlight: atRiskCount > 0, attrs: `data-act="open-at-risk"` })}
           ${hubRow({ icon: svgIcon("inbox", 18), title: "Approvals & Inbox", sub: `${openInboxCount} open alert(s) • ${pendingTeachers.length} teacher req`, badge: openInboxCount + pendingTeachers.length, attrs: `data-nav="INBOX"` })}
           ${hubRow({ icon: svgIcon("calendarX", 18), title: "Leave Management", sub: pendingLeaveCount > 0 ? `${pendingLeaveCount} request(s) awaiting review` : "Student, parent & staff leaves", badge: pendingLeaveCount, highlight: pendingLeaveCount > 0, attrs: `data-nav="LEAVE"` })}

@@ -160,7 +160,7 @@ fun AdminHomeDashboard(
                     extraBottomPadding = 28.dp,
                     modifier = Modifier.scrollLinkedHero(listState),
                     trailing = {
-                        ThemeModeIconButton(tint = Color.White)
+                        ThemeModeIconButton()
                     }
                 )
                 Box(
@@ -797,7 +797,7 @@ fun TeacherHomeDashboard(
                     subtitle = "${todaySlot.fullLabel} • ${todayClasses.size} class${if (todayClasses.size == 1) "" else "es"} scheduled today",
                     extraBottomPadding = 26.dp,
                     modifier = Modifier.scrollLinkedHero(listState),
-                    trailing = { ThemeModeIconButton(tint = Color.White) }
+                    trailing = { ThemeModeIconButton() }
                 )
                 Box(
                     modifier = Modifier
