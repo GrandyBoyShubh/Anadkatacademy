@@ -5,8 +5,8 @@ import {
   sectionMeta, sourceMeta, formatInr, formatDisplayDate, formatTimestamp,
   formatFileSize, formatCountdown, attendancePercent,
   matchesTeacherBranchAndSubject, todayIso, renderBarChartSvg, tsMillis,
-  installmentStatusInfo
-} from "./data.js";
+  installmentStatusInfo, formatAccountLabel
+} from "./data.js?v=28";
 import { renderTeacherQuizzesScreen, isQuizOpen } from "./quiz-module.js";
 import { renderAtRiskScreen, evaluateAtRiskStudents } from "./at-risk-module.js";
 import { svgIcon } from "./icons.js";
@@ -338,10 +338,10 @@ export function renderTeacherView(state) {
               <div><strong>Primary Owner Admin</strong><div class="subtle">${esc(MAIN_ADMIN_EMAIL)}</div></div>
               <span class="pill pill-accent">Owner</span>
             </div>
-            ${visibleAdmins.length === 0 ? `<div class="subtle">Add trusted staff Google emails to share Admin access.</div>` :
+            ${visibleAdmins.length === 0 ? `<div class="subtle">Add trusted staff Google emails or usernames to share Admin access.</div>` :
               visibleAdmins.map((acc) => `
                 <div class="row-between wrap list-row">
-                  <div><strong>${esc(acc.displayName)}</strong><div class="subtle">${esc(acc.email)} • ${esc(acc.branch || "ALL")}</div></div>
+                  <div><strong>${esc(acc.displayName)}</strong><div class="subtle">${esc(formatAccountLabel(acc.email))} • ${esc(acc.branch || "ALL")}</div></div>
                   <div class="row">
                     <button class="chip ${acc.active ? "active" : ""}" data-act="toggle-admin" data-id="${esc(acc.id)}" data-active="${acc.active ? "1" : "0"}">${acc.active ? "Active" : "Paused"}</button>
                     <button class="btn btn-outline btn-xs" data-act="delete-admin" data-id="${esc(acc.id)}">Remove</button>

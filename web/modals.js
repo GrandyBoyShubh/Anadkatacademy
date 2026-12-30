@@ -386,11 +386,11 @@ export function renderExportModal(state) {
 
 export function renderCreateAdminModal() {
   return modalShell("Add Co-Admin Account", `
-    <p class="subtle">Only verified Google Sign-In with this exact email gets Admin access.</p>
+    <p class="subtle">Enter a verified Google email (e.g., partner@gmail.com) or an academy username (e.g., desk1 or @desk1).</p>
     <form class="col-lg" id="form-create-admin">
       <div>
-        <label class="field-label">Google Email</label>
-        <input class="input" type="email" name="email" required placeholder="partner@gmail.com" />
+        <label class="field-label">Google Email or Academy Username</label>
+        <input class="input" type="text" name="email" required placeholder="partner@gmail.com or desk1" autocomplete="off" />
       </div>
       <div>
         <label class="field-label">Display Name</label>

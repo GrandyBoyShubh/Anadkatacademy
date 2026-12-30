@@ -179,11 +179,13 @@ private fun AcademyAppRoot(
     } else {
         key(user.uid) {
             val isGoogleSignedIn = user.providerData.any { it.providerId == GoogleAuthProvider.PROVIDER_ID }
+            val isPasswordSignedIn = user.providerData.any { it.providerId == com.google.firebase.auth.EmailAuthProvider.PROVIDER_ID }
             AuthenticatedAcademyShell(
                 uid = user.uid,
                 email = user.email.orEmpty(),
                 emailVerified = user.isEmailVerified,
                 isGoogleSignedIn = isGoogleSignedIn,
+                isPasswordSignedIn = isPasswordSignedIn,
                 defaultDisplayName = if (user.email.orEmpty().endsWith("@${AcademyFormat.USERNAME_EMAIL_DOMAIN}", ignoreCase = true)) {
                     ""
                 } else {
@@ -202,6 +204,7 @@ private fun AuthenticatedAcademyShell(
     email: String,
     emailVerified: Boolean,
     isGoogleSignedIn: Boolean,
+    isPasswordSignedIn: Boolean,
     defaultDisplayName: String,
     initialTabKey: String?,
     onConsumeInitialTab: () -> Unit
@@ -212,16 +215,18 @@ private fun AuthenticatedAcademyShell(
     val repository = remember(context) { AcademyRepository(context.applicationContext) }
     val featureRepository = remember(context) { FeatureRepository(context.applicationContext) }
     val isPrimaryAdmin = AcademyFormat.isPrimaryAdminEmail(email) && emailVerified && isGoogleSignedIn
+    val isCoAdminEligible = (emailVerified && isGoogleSignedIn) ||
+        (isPasswordSignedIn && AcademyFormat.isAcademyUsernameEmail(email))
 
     val profileViewModel: ProfileViewModel = viewModel(
-        key = "profile_${uid}_$isGoogleSignedIn",
+        key = "profile_${uid}_${isGoogleSignedIn}_$isPasswordSignedIn",
         factory = viewModelFactory {
             initializer {
                 ProfileViewModel(
                     uid = uid,
                     repository = repository,
                     email = if (!isPrimaryAdmin) email else "",
-                    isGoogleVerified = !isPrimaryAdmin && emailVerified && isGoogleSignedIn
+                    isCoAdminEligible = !isPrimaryAdmin && isCoAdminEligible
                 )
             }
         }
@@ -233,7 +238,7 @@ private fun AuthenticatedAcademyShell(
     val profileBusy by profileViewModel.busy.collectAsStateWithLifecycle()
     val profileFeedback by profileViewModel.feedback.collectAsStateWithLifecycle()
 
-    val isMainAdmin = isPrimaryAdmin || (emailVerified && isGoogleSignedIn && isCoAdminState == true)
+    val isMainAdmin = isPrimaryAdmin || (isCoAdminEligible && isCoAdminState == true)
 
     val loadedProfile = (profileState as? UiState.Success)?.data
     LaunchedEffect(

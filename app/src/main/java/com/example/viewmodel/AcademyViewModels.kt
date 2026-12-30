@@ -73,7 +73,7 @@ class ProfileViewModel(
     private val uid: String,
     private val repository: AcademyRepository,
     email: String = "",
-    isGoogleVerified: Boolean = false
+    isCoAdminEligible: Boolean = false
 ) : ViewModel() {
 
     val profileState: StateFlow<UiState<UserProfile?>> =
@@ -83,7 +83,7 @@ class ProfileViewModel(
         repository.observeBatches().toUiStateFlow(viewModelScope, "Failed to load batches.")
 
     val isCoAdminState: StateFlow<Boolean?> =
-        if (isGoogleVerified && email.isNotBlank()) {
+        if (isCoAdminEligible && email.isNotBlank()) {
             repository.observeIsCoAdmin(email)
                 .map<Boolean, Boolean?> { it }
                 .catch { emit(false) }

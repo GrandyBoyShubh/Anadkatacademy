@@ -1460,6 +1460,81 @@ test("Co-Admin creation, Google verification, revocation, and Primary Owner prot
   await assertSucceeds(owner.collection("adminAccounts").doc(CO_ADMIN_DOC_ID).delete());
 });
 
+test("Username/password academy accounts can hold Co-Admin perms only when explicitly granted", async () => {
+  await seedTeacherAndStudents();
+  const STAFF_UID = "staff_desk_1";
+  const STAFF_EMAIL = "desk_staff@users.anadkatacademy.app";
+  const STAFF_DOC_ID = "desk_staff_users_anadkatacademy_app";
+
+  const owner = testEnv.authenticatedContext(MAIN_ADMIN_UID, {
+    email: MAIN_ADMIN_EMAIL,
+    email_verified: true,
+    firebase: { sign_in_provider: "google.com" },
+  }).firestore();
+
+  const staffPasswordUser = testEnv.authenticatedContext(STAFF_UID, {
+    email: STAFF_EMAIL,
+    email_verified: false,
+    firebase: { sign_in_provider: "password" },
+  }).firestore();
+
+  const randomUsernameUser = testEnv.authenticatedContext("random_user_1", {
+    email: "random_student@users.anadkatacademy.app",
+    email_verified: false,
+    firebase: { sign_in_provider: "password" },
+  }).firestore();
+
+  const googleSpoofDomain = testEnv.authenticatedContext("spoof_domain_google", {
+    email: STAFF_EMAIL,
+    email_verified: false,
+    firebase: { sign_in_provider: "google.com" },
+  }).firestore();
+
+  // Before Owner grants access -> feePayments denied, cannot read another user's grant doc, own grant doc check returns non-existent
+  await assertFails(staffPasswordUser.collection("feePayments").get());
+  await assertFails(staffPasswordUser.collection("adminAccounts").doc("someone_else_users_anadkatacademy_app").get());
+  const preGrantSnap = await assertSucceeds(staffPasswordUser.collection("adminAccounts").doc(STAFF_DOC_ID).get());
+  if (preGrantSnap.exists) {
+    throw new Error("Expected pre-grant adminAccounts doc not to exist");
+  }
+
+  // Owner grants Co-Admin to username/password account
+  await assertSucceeds(
+    owner.collection("adminAccounts").doc(STAFF_DOC_ID).set({
+      email: STAFF_EMAIL,
+      displayName: "Reception Desk",
+      branch: "GGC",
+      note: "Username/password admin",
+      active: true,
+      addedByUid: MAIN_ADMIN_UID,
+      createdAt: pastTime(),
+      updatedAt: pastTime(),
+    })
+  );
+
+  // Granted username/password account can read own grant doc and perform Co-Admin ops
+  await assertSucceeds(staffPasswordUser.collection("adminAccounts").doc(STAFF_DOC_ID).get());
+  await assertSucceeds(staffPasswordUser.collection("feePayments").get());
+  await assertSucceeds(staffPasswordUser.collection("students").get());
+
+  // Cannot list/manage adminAccounts (Primary Owner only)
+  await assertFails(staffPasswordUser.collection("adminAccounts").get());
+  await assertFails(staffPasswordUser.collection("adminAccounts").doc(STAFF_DOC_ID).delete());
+
+  // Other username/password user and unverified non-password user are denied
+  await assertFails(randomUsernameUser.collection("feePayments").get());
+  await assertFails(googleSpoofDomain.collection("feePayments").get());
+
+  // Owner revokes -> immediately loses access
+  await assertSucceeds(
+    owner.collection("adminAccounts").doc(STAFF_DOC_ID).update({
+      active: false,
+      updatedAt: pastTime(200),
+    })
+  );
+  await assertFails(staffPasswordUser.collection("feePayments").get());
+});
+
 test("Faculty directory and student-to-teacher doubts with PDF chunks enforce zero-trust rules", async () => {
   await seedTeacherAndStudents();
   const teacher = testEnv.authenticatedContext(TEACHER_UID).firestore();

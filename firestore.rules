@@ -41,13 +41,27 @@ service cloud.firestore {
         );
     }
 
+    function isAcademyUsernamePasswordUser() {
+      return isSignedIn() &&
+        ('email' in request.auth.token) &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower().matches('^[a-z0-9._\\-]+@users\\.anadkatacademy\\.app$') &&
+        ('firebase' in request.auth.token) &&
+        ('sign_in_provider' in request.auth.token.firebase) &&
+        request.auth.token.firebase.sign_in_provider == 'password';
+    }
+
+    function isEligibleCoAdminUser() {
+      return isGoogleVerifiedUser() || isAcademyUsernamePasswordUser();
+    }
+
     function isPrimaryAdmin() {
       return isGoogleVerifiedUser() &&
         request.auth.token.email.lower() in ['mit.anadkat@gmail.com', 'akashedit11@gmail.com'];
     }
 
     function isCoAdmin() {
-      return isGoogleVerifiedUser() &&
+      return isEligibleCoAdminUser() &&
         exists(/databases/$(database)/documents/adminAccounts/$(emailToDocId(request.auth.token.email))) &&
         get(/databases/$(database)/documents/adminAccounts/$(emailToDocId(request.auth.token.email))).data.email == request.auth.token.email.lower() &&
         get(/databases/$(database)/documents/adminAccounts/$(emailToDocId(request.auth.token.email))).data.active == true;
@@ -552,7 +566,7 @@ service cloud.firestore {
     match /adminAccounts/{adminId} {
       allow get: if isValidId(adminId) && (
         isPrimaryAdmin() ||
-        (isGoogleVerifiedUser() && emailToDocId(request.auth.token.email) == adminId)
+        (isEligibleCoAdminUser() && emailToDocId(request.auth.token.email) == adminId)
       );
       allow list: if isPrimaryAdmin();
       allow create: if isPrimaryAdmin() &&

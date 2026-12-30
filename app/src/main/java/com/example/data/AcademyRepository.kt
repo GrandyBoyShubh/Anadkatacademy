@@ -1855,12 +1855,14 @@ class AcademyRepository(private val db: FirebaseFirestore) {
         note: String,
         addedByName: String
     ): Result<Unit> {
-        val normalizedEmail = AcademyFormat.normalizeEmail(email)
+        val normalizedEmail = AcademyFormat.normalizeAdminIdentifier(email)
         val docId = AcademyFormat.emailToAdminDocId(normalizedEmail)
         val path = "adminAccounts/$docId"
         return try {
             val uid = requireUserId()
-            require(AcademyFormat.isValidEmail(normalizedEmail)) { "Enter a valid Google email address." }
+            require(AcademyFormat.isValidEmail(normalizedEmail)) {
+                "Enter a valid Google email or academy username (3–24 chars)."
+            }
             require(!AcademyFormat.isPrimaryAdminEmail(normalizedEmail)) {
                 "That email is already a Primary Owner Admin."
             }

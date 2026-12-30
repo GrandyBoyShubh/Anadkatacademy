@@ -18,7 +18,7 @@ import { FIREBASE_CONFIG, FIRESTORE_DATABASE_ID, isFirebaseConfigured } from "./
 import {
   MAIN_ADMIN_EMAIL, isPrimaryAdminEmail, isHiddenDevAdminEmail, BRANCHES, BOARDS, streamsForGrade,
   esc, branchLabel, profileBranches, branchesLabel, streamLabel, displayStreamFor, seniorStreamOrNull, batchDisplayLabel,
-  normalizeUsername, isValidUsername, usernameToAuthEmail, emailToAdminDocId,
+  normalizeUsername, isValidUsername, usernameToAuthEmail, isAcademyUsernameEmail, emailToAdminDocId,
   todayIso, formatInr, formatDisplayDate, computeFeeStatus, computeGradeLabel,
   attendancePercent, sanitizeId, encodeFileToChunks, openBase64Chunks,
   buildTextSolutionPdf, downloadCsv, parseCsvLine, printReportHtml,
@@ -26,9 +26,9 @@ import {
   generateBridgeSecret, isValidAppsScriptUrl, postToBridge,
   extractDriveFileId, uploadVideoToDriveBridge, loadRazorpayCheckoutScript, tsMillis,
   generateInviteCode6, installmentStatusInfo, buildPdfChunksFromImages
-} from "./data.js?v=26";
+} from "./data.js?v=28";
 import { renderStudentView, studentDockItems } from "./student-ui.js?v=24";
-import { renderTeacherView, teacherDockItems } from "./teacher-ui.js?v=27";
+import { renderTeacherView, teacherDockItems } from "./teacher-ui.js?v=28";
 import { renderParentView, parentDockItems } from "./parent-ui.js?v=24";
 import {
   renderActivePopupOverlay, todayDayId, safeParseJsonArray, formatRemainingSeconds
@@ -45,7 +45,7 @@ import {
   renderSolveDoubtModal, renderAddQuestionModal, renderImportQuestionsCsvModal,
   renderPrintPaperModal, renderAbsentAlertsSummaryModal,
   renderUploadPracticePdfModal, renderMessagingGatewayModal
-} from "./modals.js?v=25";
+} from "./modals.js?v=28";
 import {
   renderQuizEditorModal, renderQuizResultsModal,
   decodeQuizQuestions, gradeQuizQuestions, quizDeadlineMillis, formatQuizCountdown
@@ -276,6 +276,13 @@ function clearSubs() {
 function isGoogleVerified(u) {
   if (!u || !u.email || !u.emailVerified) return false;
   return (u.providerData || []).some((p) => p.providerId === "google.com");
+}
+
+function isEligibleCoAdminUser(u) {
+  if (!u || !u.email) return false;
+  if (isGoogleVerified(u)) return true;
+  const isPasswordProvider = (u.providerData || []).some((p) => p.providerId === "password");
+  return isPasswordProvider && isAcademyUsernameEmail(u.email);
 }
 
 function renderSetupScreen() {
@@ -1141,7 +1148,7 @@ function startDataListeners(user) {
 async function resolveAdminFlags(user) {
   state.isPrimaryAdmin = isGoogleVerified(user) && isPrimaryAdminEmail(user.email);
   state.isCoAdmin = false;
-  if (!state.isPrimaryAdmin && isGoogleVerified(user)) {
+  if (!state.isPrimaryAdmin && isEligibleCoAdminUser(user)) {
     try {
       const snap = await getDoc(doc(db, "adminAccounts", emailToAdminDocId(user.email)));
       if (snap.exists() && snap.data().active === true && snap.data().email === user.email.toLowerCase()) {
@@ -2978,7 +2985,19 @@ document.addEventListener("submit", async (e) => {
     }
 
     if (form.id === "form-create-admin") {
-      const email = g("email").toLowerCase();
+      const raw = g("email").trim().toLowerCase();
+      let email = raw;
+      if (!raw.includes("@")) {
+        const cleanUser = normalizeUsername(raw.replace(/^@+/, ""));
+        if (!isValidUsername(cleanUser)) {
+          toast("Enter a valid Google email or academy username (3–24 chars).", true);
+          return;
+        }
+        email = usernameToAuthEmail(cleanUser);
+      } else if (!/^[a-z0-9._%+\-]+@[a-z0-9.\-]+\.[a-z]{2,}$/.test(raw)) {
+        toast("Enter a valid Google email or academy username.", true);
+        return;
+      }
       if (isPrimaryAdminEmail(email)) { toast("That is already a Primary Owner Admin email.", true); return; }
       await setDoc(doc(db, "adminAccounts", emailToAdminDocId(email)), {
         email, displayName: g("displayName"), branch: g("branch"), note: g("note"),

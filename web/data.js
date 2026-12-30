@@ -206,6 +206,22 @@ export function usernameToAuthEmail(raw) {
   return `${normalizeUsername(raw)}@${USERNAME_EMAIL_DOMAIN}`;
 }
 
+export function isAcademyUsernameEmail(email) {
+  const clean = String(email || "").trim().toLowerCase();
+  const suffix = `@${USERNAME_EMAIL_DOMAIN}`;
+  if (!clean.endsWith(suffix)) return false;
+  const user = clean.slice(0, clean.length - suffix.length);
+  return isValidUsername(user);
+}
+
+export function formatAccountLabel(rawEmail) {
+  const clean = String(rawEmail || "").trim();
+  const suffix = `@${USERNAME_EMAIL_DOMAIN}`;
+  return clean.toLowerCase().endsWith(suffix)
+    ? `@${clean.slice(0, clean.length - suffix.length)}`
+    : clean;
+}
+
 export function emailToAdminDocId(raw) {
   return String(raw || "").trim().toLowerCase().replace(/[^a-z0-9]/g, "_").slice(0, 120);
 }

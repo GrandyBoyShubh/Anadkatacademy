@@ -189,7 +189,7 @@ fun AdminAccountsCard(
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                                     )
                                     Text(
-                                        text = acc.email,
+                                        text = AcademyFormat.formatAccountLabel(acc.email),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -313,7 +313,7 @@ fun CreateAdminAccountDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Grant full Admin Dashboard access (fees, student directory, teacher approvals & test broadcasts) to a trusted Google account. Only you, the Primary Owner, can add or revoke admins.",
+                    text = "Grant full Admin Dashboard access (fees, student directory, teacher approvals & test broadcasts) to a trusted Google account or academy username/password login. Only you, the Primary Owner, can add or revoke admins.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -338,8 +338,8 @@ fun CreateAdminAccountDialog(
                         email = it
                         localError = null
                     },
-                    label = { Text("Google Email Address") },
-                    placeholder = { Text("e.g., name@gmail.com") },
+                    label = { Text("Google Email or Username") },
+                    placeholder = { Text("e.g., name@gmail.com or desk1") },
                     leadingIcon = { Icon(Icons.Rounded.Email, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier
@@ -378,7 +378,7 @@ fun CreateAdminAccountDialog(
                 )
 
                 Text(
-                    text = "Once added, they simply tap \"Sign in with Google\" using this exact email to open the Admin Dashboard.",
+                    text = "Once added, they sign in with that Google email or username/password to open the Admin Dashboard.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -396,10 +396,11 @@ fun CreateAdminAccountDialog(
             Button(
                 onClick = {
                     val cleanName = displayName.trim()
-                    val cleanEmail = AcademyFormat.normalizeEmail(email)
+                    val cleanEmail = AcademyFormat.normalizeAdminIdentifier(email)
                     when {
                         cleanName.length < 2 -> localError = "Enter a full name (at least 2 characters)."
-                        !AcademyFormat.isValidEmail(cleanEmail) -> localError = "Enter a valid Google email address."
+                        !AcademyFormat.isValidEmail(cleanEmail) ->
+                            localError = "Enter a valid Google email or academy username (3–24 chars)."
                         AcademyFormat.isPrimaryAdminEmail(cleanEmail) ->
                             localError = "That email is already a Primary Owner Admin."
                         else -> onSubmit(cleanEmail, cleanName, branchScope, note.trim())

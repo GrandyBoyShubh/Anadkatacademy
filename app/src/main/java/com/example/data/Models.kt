@@ -775,6 +775,26 @@ object AcademyFormat {
     fun usernameToAuthEmail(raw: String): String =
         "${normalizeUsername(raw)}@$USERNAME_EMAIL_DOMAIN"
 
+    fun isAcademyUsernameEmail(rawEmail: String?): Boolean {
+        val clean = rawEmail?.trim()?.lowercase(Locale.US).orEmpty()
+        val suffix = "@$USERNAME_EMAIL_DOMAIN"
+        if (!clean.endsWith(suffix)) return false
+        return isValidUsername(clean.substring(0, clean.length - suffix.length))
+    }
+
+    fun normalizeAdminIdentifier(raw: String): String {
+        val trimmed = raw.trim().lowercase(Locale.US)
+        return if (!trimmed.contains("@")) {
+            val cleanUser = normalizeUsername(trimmed.removePrefix("@"))
+            if (isValidUsername(cleanUser)) usernameToAuthEmail(cleanUser) else trimmed
+        } else if (trimmed.startsWith("@") && !trimmed.drop(1).contains("@")) {
+            val cleanUser = normalizeUsername(trimmed.removePrefix("@"))
+            if (isValidUsername(cleanUser)) usernameToAuthEmail(cleanUser) else trimmed
+        } else {
+            normalizeEmail(trimmed)
+        }
+    }
+
     fun formatAccountLabel(rawEmail: String): String {
         val suffix = "@$USERNAME_EMAIL_DOMAIN"
         return if (rawEmail.endsWith(suffix, ignoreCase = true)) {
